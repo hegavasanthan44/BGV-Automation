@@ -1,0 +1,44 @@
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, HTTPException
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from backend.database import engine, Base
+from backend.models import db_models, candidate_models
+from backend.routes import recruiter, candidate
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    try:
+        yield
+    finally:
+        engine.dispose()
+
+
+app = FastAPI(
+    title="PWC BGV Automation Agent",
+    description="AI-powered Employee Background Verification",
+    version="2.0.0",
+    lifespan=lifespan
+)
+
+app.include_router(recruiter.router)
+app.include_router(candidate.router)
+
+
+@app.get("/")
+def home():
+    return {"project": "PWC BGV Automation Agent",
+            "vendor": "Matrix", "status": "Running"}
+
+
+@app.get("/health")
+def health_check():
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        return {"backend": "Healthy", "database": "Connected", "status": "Running"}
+    except SQLAlchemyError:
+        raise HTTPException(503, "Database connection failed")

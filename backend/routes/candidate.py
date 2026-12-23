@@ -1,0 +1,219 @@
+from datetime import datetime, timedelta, timezone
+import hashlib
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.database import get_db
+from backend.models.db_models import VerificationCase
+from backend.models.candidate_models import (
+    CandidateAccess, CandidateSubmission, CandidateDocument
+)
+from backend.models.candidate_form import CandidateForm
+from backend.utils.candidate_security import (
+    new_token, token_digest, validate_upload, allowed_documents,
+    missing_documents, MAX_BYTES, MAX_FILES
+)
+
+router = APIRouter(prefix="/candidate", tags=["Candidate"])
+bearer = HTTPBearer(auto_error=False)
+PORTAL_URL = "http://127.0.0.1:8502/"
+LINK_DAYS = 7
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def issue_link(db, case_id):
+    """Call in transaction with the case locked, or while creating a new case."""
+    token = new_token()
+    expiry = now() + timedelta(days=LINK_DAYS)
+    access = db.get(CandidateAccess, case_id)
+    if access is None:
+        access = CandidateAccess(case_id=case_id)
+        db.add(access)
+    access.token_hash = token_digest(token)
+    access.expires_at = expiry
+    access.created_at = now()
+    return {"candidate_link": f"{PORTAL_URL}?token={token}", "expires_at": expiry}
+
+
+def authenticated_case(db, credentials, lock=False):
+    if credentials is None or not (20 <= len(credentials.credentials) <= 200):
+        raise HTTPException(401, "Invalid or expired candidate link.")
+    digest = token_digest(credentials.credentials)
+    case_id = db.scalar(select(CandidateAccess.case_id).where(
+        CandidateAccess.token_hash == digest
+    ))
+    if case_id is None:
+        raise HTTPException(401, "Invalid or expired candidate link.")
+    query = select(VerificationCase).where(VerificationCase.case_id == case_id)
+    if lock:
+        query = query.with_for_update()
+    case = db.scalar(query)
+    # Recheck token after acquiring case lock; rotation uses the same lock.
+    access = db.get(CandidateAccess, case_id, populate_existing=True)
+    if (case is None or access is None or access.token_hash != digest
+            or access.expires_at <= now()):
+        raise HTTPException(401, "Invalid or expired candidate link.")
+    return case
+
+
+def documents_for_case(db, case_id):
+    # Select metadata only (never the binary file content).
+    statement = select(
+        CandidateDocument.document_id, CandidateDocument.document_type,
+        CandidateDocument.filename, CandidateDocument.size_bytes,
+        CandidateDocument.uploaded_at
+    ).where(CandidateDocument.case_id == case_id).order_by(
+        CandidateDocument.uploaded_at
+    )
+    return [dict(row) for row in db.execute(statement).mappings()]
+
+
+def submission_summary(db, case):
+    form = db.get(CandidateSubmission, case.case_id)
+    docs = documents_for_case(db, case.case_id)
+    received = {doc["document_type"] for doc in docs}
+    access = db.get(CandidateAccess, case.case_id)
+    return {
+        "form_saved": form is not None,
+        "submitted": form is not None and form.submitted_at is not None,
+        "submitted_at": form.submitted_at if form else None,
+        "documents": docs,
+        "missing_mandatory": missing_documents(case.document_checklist, received),
+        "conditional_for_review": case.document_checklist.get("conditional", []),
+        "link_expires_at": access.expires_at if access else None
+    }
+
+
+def ensure_editable(db, case_id):
+    submission = db.get(CandidateSubmission, case_id)
+    if submission and submission.submitted_at is not None:
+        raise HTTPException(409, "This submission has been finalized.")
+    return submission
+
+
+@router.get("/portal")
+def portal(credentials: HTTPAuthorizationCredentials = Depends(bearer),
+           db: Session = Depends(get_db)):
+    case = authenticated_case(db, credentials)
+    form = db.get(CandidateSubmission, case.case_id)
+    return {
+        "case_id": case.case_id,
+        "candidate_name": case.candidate_name,
+        "bgv_type": case.bgv_type,
+        "document_checklist": case.document_checklist,
+        "form_data": form.form_data if form else None,
+        **submission_summary(db, case)
+    }
+
+
+@router.put("/form")
+def save_form(form: CandidateForm,
+              credentials: HTTPAuthorizationCredentials = Depends(bearer),
+              db: Session = Depends(get_db)):
+    case = authenticated_case(db, credentials, lock=True)
+    submission = ensure_editable(db, case.case_id)
+    if not form.consent:
+        raise HTTPException(400, "Consent is required before saving.")
+    if case.bgv_type == "Full" and (
+        not form.education_details or not form.employment_details
+    ):
+        raise HTTPException(400, "For Full BGV, provide education and employment details.")
+    if submission is None:
+        submission = CandidateSubmission(case_id=case.case_id)
+        db.add(submission)
+    submission.form_data = form.model_dump(mode="json")
+    submission.updated_at = now()
+    db.commit()
+    return {"message": "Candidate form saved."}
+
+
+@router.post("/documents", status_code=201)
+def upload_document(
+    document_type: str = Form(...),
+    file: UploadFile = File(...),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: Session = Depends(get_db)
+):
+    try:
+        case = authenticated_case(db, credentials, lock=True)
+        ensure_editable(db, case.case_id)
+        if document_type not in allowed_documents(case.document_checklist):
+            raise HTTPException(400, "Document type is not in this case checklist.")
+        docs = documents_for_case(db, case.case_id)
+        if len(docs) >= MAX_FILES:
+            raise HTTPException(400, "Maximum 40 documents per case.")
+        data = file.file.read(MAX_BYTES + 1)
+        try:
+            filename, extension = validate_upload(file.filename, data)
+        except ValueError as error:
+            raise HTTPException(400, str(error))
+        digest = hashlib.sha256(data).hexdigest()
+        duplicate = db.scalar(select(CandidateDocument.document_id).where(
+            CandidateDocument.case_id == case.case_id,
+            CandidateDocument.document_type == document_type,
+            CandidateDocument.sha256 == digest
+        ))
+        if duplicate:
+            raise HTTPException(409, "This file is already uploaded for this document type.")
+        # Same exact file cannot satisfy two distinct mandatory document labels.
+        other_type = db.scalar(select(CandidateDocument.document_id).where(
+            CandidateDocument.case_id == case.case_id,
+            CandidateDocument.sha256 == digest
+        ))
+        if other_type:
+            raise HTTPException(409, "This exact file is already uploaded under another type.")
+        doc_id = str(uuid4())
+        db.add(CandidateDocument(
+            document_id=doc_id, case_id=case.case_id, document_type=document_type,
+            filename=filename, extension=extension, size_bytes=len(data),
+            sha256=digest, content=data
+        ))
+        db.commit()
+        return {"message": "Document received.", "document_id": doc_id}
+    finally:
+        file.file.close()
+
+
+@router.delete("/documents/{document_id}")
+def remove_document(document_id: str,
+                    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+                    db: Session = Depends(get_db)):
+    case = authenticated_case(db, credentials, lock=True)
+    ensure_editable(db, case.case_id)
+    document = db.scalar(select(CandidateDocument).where(
+        CandidateDocument.document_id == document_id,
+        CandidateDocument.case_id == case.case_id
+    ))
+    if document is None:
+        raise HTTPException(404, "Document not found.")
+    db.delete(document)
+    db.commit()
+    return {"message": "Document removed."}
+
+
+@router.post("/submit")
+def finalize_submission(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: Session = Depends(get_db)
+):
+    case = authenticated_case(db, credentials, lock=True)
+    submission = ensure_editable(db, case.case_id)
+    if not submission or not submission.form_data.get("consent"):
+        raise HTTPException(400, "Save the candidate form first.")
+    summary = submission_summary(db, case)
+    if summary["missing_mandatory"]:
+        raise HTTPException(400, "Missing mandatory documents: " +
+                            ", ".join(summary["missing_mandatory"]))
+    submission.submitted_at = now()
+    submission.updated_at = now()
+    case.document_status = "Received"
+    case.overall_status = "Awaiting AI Review"
+    db.commit()
+    return {"message": "Submission received. Awaiting AI and human review."}
