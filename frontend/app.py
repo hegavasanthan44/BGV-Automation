@@ -2,6 +2,7 @@ import streamlit as st
 from vendor_panel import render_vendor_panel
 from email_panel import render_email_panel
 import pandas as pd
+from agent_panel import render_agent_panel
 import requests
 from api_client import (
     check_backend, create_case, get_all_cases, get_case, regenerate_link, error_message
@@ -43,7 +44,7 @@ def show_checklist(checklist):
 
 with st.sidebar:
     st.title("🛡️ PWC BGV")
-    page = st.radio("Navigation", ["Dashboard", "Create BGV Case", "View BGV Cases","Email Communication","Vendor Handoff"])
+    page = st.radio("Navigation", ["Dashboard", "Create BGV Case", "View BGV Cases","Email Communication","Vendor Handoff","Autonomous Agent"])
     st.divider()
     try:
         health = check_backend()
@@ -65,6 +66,9 @@ try:
         
     elif page == "Vendor Handoff":
         render_vendor_panel()
+    
+    elif page == "Autonomous Agent":
+        render_agent_panel()
 
     elif page == "Dashboard":
         st.header("Recruiter Dashboard")

@@ -10,6 +10,7 @@ from backend.routes import review
 from backend.routes import workflow
 from backend.routes import email as email_routes
 from backend.routes import vendor
+from backend.routes import agent
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -33,6 +34,7 @@ app.include_router(review.router)
 app.include_router(workflow.router)
 app.include_router(email_routes.router)
 app.include_router(vendor.router)
+app.include_router(agent.router)
 
 
 @app.get("/")
