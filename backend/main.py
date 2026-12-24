@@ -8,6 +8,7 @@ from backend.models import db_models, candidate_models
 from backend.routes import recruiter, candidate
 from backend.routes import review
 from backend.routes import workflow
+from backend.routes import email as email_routes
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -29,6 +30,7 @@ app.include_router(recruiter.router)
 app.include_router(candidate.router)
 app.include_router(review.router)
 app.include_router(workflow.router)
+app.include_router(email_routes.router)
 
 
 @app.get("/")

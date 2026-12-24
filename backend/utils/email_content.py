@@ -1,0 +1,78 @@
+"""Deterministic, fictional-only BGV email composition and duplicate keys."""
+import hashlib
+import json
+import re
+from base64 import urlsafe_b64encode
+from email.message import EmailMessage
+from urllib.parse import urlsplit, parse_qs
+
+EVENTS = ("invitation", "missing_reminder", "review_notice")
+
+def extract_local_token(link):
+    try:
+        parsed = urlsplit(link)
+        params = parse_qs(parsed.query, strict_parsing=True)
+        tokens = params.get("token", [])
+        if (parsed.scheme != "http" or parsed.netloc != "127.0.0.1:8502"
+                or parsed.path != "/" or parsed.fragment or set(params) != {"token"}
+                or len(tokens) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{20,200}", tokens[0])):
+            raise ValueError
+        return tokens[0]
+    except (ValueError, TypeError):
+        raise ValueError("Use the exact private localhost candidate link created by the recruiter.")
+
+def compose(event, case_id, bgv_type, mandatory, missing, link="", review=None):
+    """Do not copy personal names, emails, document contents or form values out."""
+    start = "This is a fictional BGV application test. No real candidate action is requested.\n\n"
+    basic = f"Test case: {case_id}\nBGV type: {bgv_type}\n"
+    if event == "invitation":
+        subject = "[BGV TEST] Candidate document invitation"
+        body = (start + "Dear test candidate,\n\n" + basic
+                + "\nPlease upload the following fictional mandatory documents:\n"
+                + "\n".join("- " + item for item in mandatory)
+                + "\n\nLocal test portal:\n" + link)
+    elif event == "missing_reminder":
+        if not missing:
+            raise ValueError("There are no missing mandatory document categories.")
+        subject = "[BGV TEST] Missing document reminder"
+        body = (start + "Dear test candidate,\n\n" + basic
+                + "\nThe following mandatory upload categories are still missing:\n"
+                + "\n".join("- " + item for item in missing)
+                + "\n\nLocal test portal:\n" + link)
+    elif event == "review_notice":
+        if review is None:
+            raise ValueError("Run the LangGraph workflow before creating a review notice.")
+        subject = "[BGV TEST] Document review summary"
+        body = (start + "Dear test recruiter,\n\n" + basic
+                + f"Documents analyzed: {review['analyzed_documents']}/{review['total_documents']}\n"
+                + f"Documents with reported differences: {review['difference_count']}\n"
+                + f"Missing mandatory categories: {len(review['missing_mandatory'])}\n\n"
+                + "Open the local review dashboard: http://127.0.0.1:8503\n"
+                + "Human review is required. No verification or employment decision has been made.")
+    else:
+        raise ValueError("Unsupported communication event.")
+    if event != "review_notice":
+        body += "\n\nThis link works only on the computer running the local prototype. Keep it private."
+    return subject, body + "\n\nBGV Automation — development test only."
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
+
+def email_key(case_id, event, recipient, token_hash="", missing=None, review=None):
+    # Invitation once per private link; reminder once per unchanged missing set.
+    # Review notification once per meaningful summary (not every identical workflow rerun).
+    context = token_hash if event == "invitation" else sorted(missing or []) if event == "missing_reminder" else {
+        "analyzed": review["analyzed_documents"], "total": review["total_documents"],
+        "differences": review["difference_count"], "missing": sorted(review["missing_mandatory"])
+    }
+    return digest([case_id, event, recipient.casefold(), context])
+
+def preview_key(to, subject, body):
+    return digest([to, subject, body])
+
+def build_raw_email(to, subject, body):
+    msg = EmailMessage()
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg.set_content(body)
+    return urlsafe_b64encode(msg.as_bytes()).decode("ascii")

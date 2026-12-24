@@ -12,3 +12,7 @@ documents/
 *.log
 *.sql
 .streamlit/secrets.toml
+
+secrets/
+credentials.json
+token.json

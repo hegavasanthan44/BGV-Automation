@@ -1,4 +1,5 @@
 import streamlit as st
+from email_panel import render_email_panel
 import pandas as pd
 import requests
 from api_client import (
@@ -41,7 +42,7 @@ def show_checklist(checklist):
 
 with st.sidebar:
     st.title("🛡️ PWC BGV")
-    page = st.radio("Navigation", ["Dashboard", "Create BGV Case", "View BGV Cases"])
+    page = st.radio("Navigation", ["Dashboard", "Create BGV Case", "View BGV Cases","Email Communication"])
     st.divider()
     try:
         health = check_backend()
@@ -58,7 +59,10 @@ st.caption("Recruiter Management Portal")
 st.divider()
 
 try:
-    if page == "Dashboard":
+    if page == "Email Communication":
+        render_email_panel()
+
+    elif page == "Dashboard":
         st.header("Recruiter Dashboard")
         cases = get_all_cases()["cases"]
         cols = st.columns(4)
