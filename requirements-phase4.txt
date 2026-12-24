@@ -1,0 +1,2 @@
+# Last confirmed Python 3.10-compatible release used for this update.
+langgraph==1.2.18

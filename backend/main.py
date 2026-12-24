@@ -6,7 +6,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from backend.database import engine, Base
 from backend.models import db_models, candidate_models
 from backend.routes import recruiter, candidate
-
+from backend.routes import review
+from backend.routes import workflow
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -26,6 +27,8 @@ app = FastAPI(
 
 app.include_router(recruiter.router)
 app.include_router(candidate.router)
+app.include_router(review.router)
+app.include_router(workflow.router)
 
 
 @app.get("/")
