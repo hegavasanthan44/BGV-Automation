@@ -1,4 +1,5 @@
 import streamlit as st
+from vendor_panel import render_vendor_panel
 from email_panel import render_email_panel
 import pandas as pd
 import requests
@@ -42,7 +43,7 @@ def show_checklist(checklist):
 
 with st.sidebar:
     st.title("🛡️ PWC BGV")
-    page = st.radio("Navigation", ["Dashboard", "Create BGV Case", "View BGV Cases","Email Communication"])
+    page = st.radio("Navigation", ["Dashboard", "Create BGV Case", "View BGV Cases","Email Communication","Vendor Handoff"])
     st.divider()
     try:
         health = check_backend()
@@ -61,6 +62,9 @@ st.divider()
 try:
     if page == "Email Communication":
         render_email_panel()
+        
+    elif page == "Vendor Handoff":
+        render_vendor_panel()
 
     elif page == "Dashboard":
         st.header("Recruiter Dashboard")
