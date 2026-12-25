@@ -158,24 +158,4 @@ Pause global automation and wait for active jobs before pressing Ctrl+C once in 
 | No Gmail messages | Sending intentionally disabled by default; configure owned inboxes and your own OAuth only for tests. |
 | Candidate/vendor link unavailable | Use private link issued on this machine; links from developer's localhost database are not transferable. |
 
-## 10. Safe GitHub handover (developer only)
 
-After reviewing the template and guide, stage only these files (ensure requirements-all.txt is already tracked, or stage it separately if needed). For a new ZIP download, Git repository checks may not run because .git is absent; use these on the original developer's repository.
-
-```powershell
-git status --short
-git add -- .env.example SETUP_GUIDE.md
-git diff --cached
-python -m scripts.check_delivery
-```
-
-If .env.example is ignored, check the exact ignore rule and allowlist only the public placeholder template (not actual .env). Review the staged files and only commit/push after inspecting them and confirming repository access is appropriate.
-
-```powershell
-git commit -m "Add mentor setup guide and safe environment template"
-git push
-```
-
-Never share original .env, OAuth credentials/token, agent key, DB backup, virtual environment, logs, private links, actual data or exports. A current tracked-path check does not inspect file contents or prior Git history; do not treat it as secret certification.
-
-**Validation limit:** These files were prepared using the developer's supplied environment variable names and existing phase/launcher code and READMEs. The guide has not been run on the mentor's fresh Windows/PostgreSQL installation. A clean-machine smoke test is still required.
