@@ -40,6 +40,8 @@ def run_case(case_id: str, request: WorkflowRequest, db: Session = Depends(get_d
     case = db.scalar(select(VerificationCase).where(VerificationCase.case_id == case_id).with_for_update())
     if case is None:
         raise HTTPException(404, "Case not found.")
+    from backend.utils.closure_service import freeze_guard
+    freeze_guard(db, case_id)
     form = db.get(CandidateSubmission, case_id)
     if form is None or not form.submitted_at:
         raise HTTPException(409, "Candidate submission must be finalized first.")
@@ -103,3 +105,4 @@ def run_case(case_id: str, request: WorkflowRequest, db: Session = Depends(get_d
     except Exception:
         db.rollback()
         raise HTTPException(500, "Workflow could not finish. Existing saved reviews were not changed.")
+# PHASE10_INTEGRATION

@@ -22,3 +22,7 @@ token.json
 BGV_Monitoring.pdf
 BGV_Monitoring.xlsx
 *_TEST.zip
+
+# Phase 10 local artifacts
+.phase10_backups/
+Fictional_Signed_BGV_Report.pdf

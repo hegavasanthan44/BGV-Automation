@@ -1,0 +1,224 @@
+"""Case-scoped vendor authorization and durable, at-most-once automatic test email."""
+from datetime import timedelta
+from pathlib import Path
+from uuid import uuid4
+from fastapi import HTTPException
+from sqlalchemy import select
+from backend.models.closure import ClosureCase
+from backend.models.agent import AgentControl, AgentEnrollment, AgentJob
+from backend.models.db_models import VerificationCase
+from backend.models.vendor_handoff import VendorHandoff, now
+from backend.models.email_log import EmailLog
+from backend.models.workflow_run import WorkflowRun
+from backend.routes import vendor
+from backend.utils.closure_cc import configured_inboxes, record_cc
+from backend.utils.closure_policy import vendor_token, digest_token, make_items, all_passed
+from backend.utils.agent_policy import stable_key
+from backend.utils.email_content import build_raw_email
+from backend.utils.gmail_service import sending_enabled, token_path, get_service, deliver
+
+SECRET=Path(__file__).resolve().parents[2]/"secrets"/"agent_link.key"
+INVITE="vendor_invitation"
+SIGNED="signed_report_request"
+
+def lock_case(db,cid):
+    case=db.scalar(select(VerificationCase).where(VerificationCase.case_id==cid).with_for_update())
+    if not case:
+        raise HTTPException(404,"Case not found.")
+    return case
+
+def row_for(db,cid):
+    row=db.get(ClosureCase,cid)
+    if not row:
+        raise HTTPException(409,"Enable Phase 10 for this fictional case first.")
+    return row
+
+def freeze_guard(db,cid):
+    row=db.get(ClosureCase,cid)
+    if row and row.grant_id:
+        raise HTTPException(409,"Phase 10 owns this approved snapshot. Use Vendor Closure; earlier review/handoff mutations are locked.")
+
+def fresh(db,case,row):
+    handoff=vendor.get_row(db,case.case_id)
+    vendor.fresh(db,case,handoff,row.fingerprint)
+    return handoff
+
+def token_for(row):
+    try:
+        token=vendor_token(SECRET.read_bytes(),row.case_id,row.grant_id)
+    except (OSError,ValueError):
+        raise HTTPException(409,"Agent link secret unavailable.")
+    if digest_token(token)!=row.token_hash:
+        raise HTTPException(409,"Vendor link secret changed; revoke this test grant.")
+    return token
+
+def email_key(row,event):
+    return stable_key(row.case_id,event,row.grant_id)
+
+def mail_row(db,row,event):
+    if not row.grant_id:
+        return None
+    return db.scalar(select(EmailLog).where(EmailLog.dedupe_key==email_key(row,event)))
+
+def accepted(db,row,event):
+    m=mail_row(db,row,event)
+    return bool(m and m.status=="Sent")
+
+def access(db,token):
+    digest=digest_token(token)
+    if not digest:
+        raise HTTPException(401,"Private vendor link required.")
+    cid=db.scalar(select(ClosureCase.case_id).where(ClosureCase.token_hash==digest))
+    if not cid:
+        raise HTTPException(401,"Vendor link invalid.")
+    case=lock_case(db,cid)
+    row=row_for(db,cid)
+    if row.token_hash!=digest or row.revoked or row.closed_at or row.expires_at<=now():
+        raise HTTPException(401,"Vendor link expired, revoked or closed.")
+    if not accepted(db,row,INVITE):
+        raise HTTPException(409,"Vendor invitation has not been recorded as accepted.")
+    handoff=fresh(db,case,row)
+    return case,row,handoff
+
+def new_grant(db,case,row,expected):
+    if row.grant_id or row.revoked:
+        raise HTTPException(409,"This case already has a grant or was revoked. Use a new fictional case.")
+    handoff=vendor.get_row(db,case.case_id)
+    vendor.fresh(db,case,handoff,expected)
+    if handoff.stage not in ("Prepared","Approved"):
+        raise HTTPException(409,"Use a newly prepared case without a recorded manual handoff.")
+    enrollment=db.get(AgentEnrollment,case.case_id)
+    if not enrollment or not enrollment.enabled or not enrollment.email_allowed or enrollment.approved_recipient!=row.test_to:
+        raise HTTPException(409,"Enroll this case with automatic test emails first.")
+    try:
+        if configured_inboxes()!=(row.test_to,row.test_cc) or not sending_enabled() or not token_path().is_file():
+            raise ValueError("Check the approved inboxes, Gmail enable flag and OAuth token.")
+        grant=str(uuid4())
+        token=vendor_token(SECRET.read_bytes(),case.case_id,grant)
+        run=db.get(WorkflowRun,handoff.manifest["workflow_run_id"])
+        items=make_items(handoff.manifest,run.report)
+    except (ValueError,OSError) as exc:
+        raise HTTPException(409,str(exc))
+    row.grant_id=grant
+    row.token_hash=digest_token(token)
+    row.fingerprint=handoff.fingerprint
+    row.expires_at=now()+timedelta(days=7)
+    row.items=items
+    row.updated_at=now()
+    handoff.stage="Approved"
+    vendor.event(db,handoff,"Phase 10 test sharing approved",{"fingerprint":row.fingerprint})
+    db.commit()
+
+def next_event(db,row):
+    if not row.grant_id or row.revoked or row.closed_at or row.expires_at<=now():
+        return None
+    invite=mail_row(db,row,INVITE)
+    if not invite:
+        return INVITE
+    if invite.status=="Sent" and all_passed(row.items) and not row.signed_report_id and not mail_row(db,row,SIGNED):
+        return SIGNED
+    return None
+
+def eligible(db,row):
+    control=db.get(AgentControl,1)
+    enrollment=db.get(AgentEnrollment,row.case_id)
+    try:
+        return bool(control and control.enabled and enrollment and enrollment.enabled and enrollment.email_allowed
+            and enrollment.approved_recipient==row.test_to and sending_enabled() and token_path().is_file()
+            and configured_inboxes()==(row.test_to,row.test_cc))
+    except ValueError:
+        return False
+
+def message(row,event):
+    link="http://127.0.0.1:8504/?token="+token_for(row)
+    if event==INVITE:
+        subject="[BGV TEST] Vendor document package"
+        body="Please inspect the approved fictional documents and record manual test results and comments."
+    else:
+        subject="[BGV TEST] Signed BGV report request"
+        body="All checklist items have a fictional vendor Passed entry. Please upload the fictional signed PDF report."
+    return subject, ("Fictional local test only; no actual candidate or vendor action requested.\n\n"
+                     +"Case: "+row.case_id+"\n"+body+"\n\nPrivate localhost portal: "+link+
+                     "\nKeep this link private. No official verification or hiring decision.")
+
+def send_one(db,cid):
+    case=lock_case(db,cid)
+    row=row_for(db,cid)
+    action=next_event(db,row)
+    if not action or not eligible(db,row):
+        db.rollback();return
+    handoff=fresh(db,case,row)
+    if (action==INVITE and handoff.stage!="Approved") or (action==SIGNED and handoff.stage!="Handoff recorded"):
+        db.rollback();return
+    # Prepare MIME and OAuth before persisting external intent. No send has occurred.
+    subject,body=message(row,action)
+    service=get_service()
+    raw=build_raw_email(row.test_to,subject,body,cc=row.test_cc)
+    key=email_key(row,action)
+    eid,jid=str(uuid4()),str(uuid4())
+    db.add(EmailLog(email_id=eid,case_id=cid,event=action,recipient=row.test_to,
+               subject=subject,dedupe_key=key,status="Reserved"))
+    db.flush()
+    record_cc(db,eid,row.test_cc)
+    db.add(AgentJob(job_id=jid,case_id=cid,action=action,dedupe_key=key,state="Running",
+                    attempts=1,detail="Test email reserved; no automatic replay."))
+    db.commit()
+    # Reacquire case lock and recheck grant/inventory/authorization after reservation.
+    # Hold this lock during the provider call (case mutations wait).
+    try:
+        case=lock_case(db,cid)
+        row=row_for(db,cid)
+        handoff=fresh(db,case,row)
+        valid=(eligible(db,row) and not row.revoked and not row.closed_at and row.expires_at>now()
+               and email_key(row,action)==key and
+               ((action==INVITE and handoff.stage=="Approved") or
+                (action==SIGNED and handoff.stage=="Handoff recorded" and all_passed(row.items)
+                    and not row.signed_report_id and accepted(db,row,INVITE))))
+        if not valid:
+            email=db.get(EmailLog,eid); job=db.get(AgentJob,jid)
+            email.status="Cancelled";email.updated_at=now()
+            job.state="Needs review";job.detail="Authorization changed before send; no send attempted.";job.updated_at=now()
+            db.commit();return
+    except Exception:
+        db.rollback()
+        # Reservation remains; never replay.
+        raise
+    email=db.get(EmailLog,eid); job=db.get(AgentJob,jid)
+    try:
+        mid=deliver(service,raw)
+    except Exception:
+        email.status="Uncertain - inspect Sent";email.updated_at=now()
+        job.state="Needs review";job.detail="Gmail outcome uncertain. Inspect Sent; never retry blindly.";job.updated_at=now()
+        db.commit();return
+    email.status="Sent";email.gmail_message_id=mid;email.updated_at=now()
+    job.state="Succeeded";job.detail="Gmail accepted test email; delivery not verified.";job.updated_at=now()
+    if action==INVITE:
+        handoff.stage="Handoff recorded"
+        handoff.checks=[{**c,"state":"Requested"} for c in handoff.checks]
+        case.vendor_status="In Progress"
+        case.overall_status="Vendor Verification"
+        vendor.event(db,handoff,"Phase 10 test handoff accepted",{"email_id":eid})
+    else:
+        vendor.event(db,handoff,"Signed test report requested",{"email_id":eid})
+    row.updated_at=now()
+    db.commit()
+
+def closure_tick(db):
+    """Use the existing single worker/advisory lock; at most one new external send per tick."""
+    control=db.get(AgentControl,1)
+    if not control or not control.enabled:
+        db.rollback();return
+    cids=list(db.scalars(select(ClosureCase.case_id).where(ClosureCase.grant_id.is_not(None),
+        ClosureCase.revoked.is_(False),ClosureCase.closed_at.is_(None))))
+    db.rollback()
+    for cid in cids:
+        try:
+            row=row_for(db,cid)
+            pending=next_event(db,row) and eligible(db,row)
+            db.rollback()
+            if pending:
+                send_one(db,cid)
+                return
+        except Exception as exc:
+            db.rollback()
+            print("Phase 10 vendor task blocked:",type(exc).__name__,"(inspect local Vendor Closure status)")

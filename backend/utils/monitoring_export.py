@@ -11,7 +11,7 @@ SUMMARY_LABELS={
  "documents_with_differences":"Documents with reported differences","missing_mandatory_labels":"Missing mandatory labels",
  "jobs_succeeded":"Succeeded jobs","jobs_attention":"Jobs requiring attention","job_success_rate_pct":"Job success rate (%)",
  "emails_accepted":"Gmail accepted messages","email_attention":"Reserved / uncertain emails",
- "handoffs_recorded":"Recorded manual handoffs","vendor_response_cases":"Cases with vendor response",
+ "handoffs_recorded":"Recorded handoffs","vendor_response_cases":"Cases with vendor response","completed_cases":"Completed fictional BGV cases",
  "vendor_reports":"Stored vendor reports","avg_submission_to_first_report_min":"Mean submission to first report (min)",
  "avg_successful_job_turnaround_min":"Mean succeeded job turnaround (min)"}
 
@@ -105,3 +105,4 @@ def pdf_bytes(report):
         canvas.drawRightString(landscape(A4)[0]-30,21,f"Page {document.page}");canvas.restoreState()
     doc.build(story,onFirstPage=footer,onLaterPages=footer)
     return out.getvalue()
+# PHASE10_INTEGRATION

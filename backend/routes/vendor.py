@@ -41,6 +41,8 @@ def case_lock(db, cid):
     case = db.scalar(select(VerificationCase).where(VerificationCase.case_id == cid).with_for_update())
     if case is None:
         raise HTTPException(404, "Case not found.")
+    from backend.utils.closure_service import freeze_guard
+    freeze_guard(db, cid)
     return case
 
 def current_manifest(db, case):
@@ -227,3 +229,4 @@ def report_download(cid: str, rid: str, req: Confirm, db: Session = Depends(get_
     return Response(bytes(row.content), media_type="application/octet-stream", headers={
         "Content-Disposition": f'attachment; filename="{safe_name(row.filename)}"',
         "Cache-Control": "no-store"})
+# PHASE10_INTEGRATION

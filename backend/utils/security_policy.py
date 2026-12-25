@@ -86,3 +86,16 @@ def policy(method,path):
         if verb==method.upper() and re.fullmatch(pattern,path):
             return roles,action
     return None,"unmapped_route"
+
+RULES += [
+
+ ("GET",rf"/closure/cases/{ID}",OPS,"closure_read"),
+ *[("POST",rf"/closure/cases/{ID}/"+suffix,OPS,"closure_"+suffix)
+   for suffix in ("enable","approve","revoke","close")],
+ ("GET",rf"/closure/cases/{ID}/report",OPS,"closure_report"),
+ ("GET",r"/vendor-portal/session","vendor","vendor_session"),
+ ("GET",r"/vendor-portal/package","vendor","vendor_package"),
+ ("POST",r"/vendor-portal/item","vendor","vendor_item"),
+ ("POST",r"/vendor-portal/signed-report","vendor","vendor_signed_report"),
+]
+# PHASE10_INTEGRATION

@@ -1,0 +1,4 @@
+# Phase 10 reuses all dependencies installed in Phases 1–9.
+# No additional packages needed. Existing packages required:
+# FastAPI, SQLAlchemy, psycopg, Streamlit, requests, email-validator,
+# google-api-python-client, PyMuPDF, python-multipart

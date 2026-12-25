@@ -16,7 +16,7 @@ def api(method, path, **kwargs):
 
 def render_email_panel():
     st.header("Email Communication")
-    st.warning("Test mode only. Messages go exclusively to the configured inbox you control, never the candidate or recruiter addresses in the case.")
+    st.warning("Test mode only. Messages go only to approved owned test inboxes. Phase 10 cases may include an approved test CC. Never uses actual case addresses.")
     try:
         config = api("GET", "/email/config")
         c1, c2, c3 = st.columns(3)
@@ -67,6 +67,8 @@ def render_email_panel():
             p = saved["value"]
             st.subheader("Email preview")
             st.text("To: " + p["recipient"])
+            if p.get("cc"):
+                st.text("CC: " + p["cc"])
             st.text("Subject: " + p["subject"])
             st.text(p["body"])
             if p.get("duplicate_status"):
@@ -96,3 +98,4 @@ def render_email_panel():
             st.info("No send records yet. A preview does not send or create a send record.")
     except requests.RequestException as error:
         st.error(error_message(error))
+# PHASE10_INTEGRATION

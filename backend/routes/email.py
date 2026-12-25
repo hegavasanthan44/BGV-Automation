@@ -18,6 +18,8 @@ from backend.utils.candidate_security import token_digest, missing_documents
 from backend.utils.email_content import compose, extract_local_token, email_key, preview_key, build_raw_email
 from backend.utils.gmail_service import test_recipient, sending_enabled, token_path, get_service, deliver
 
+from backend.utils.closure_cc import cc_for_case, record_cc
+
 router = APIRouter(prefix="/email", tags=["Email communication - test only"])
 
 class EmailRequest(BaseModel):
@@ -69,8 +71,9 @@ def prepare(db, case_id, request):
         key = email_key(case_id, request.event, recipient, digest, missing, review)
     except ValueError as error:
         raise HTTPException(400, str(error))
-    return {"recipient": recipient, "subject": subject, "body": body,
-            "fingerprint": preview_key(recipient, subject, body),
+    cc = cc_for_case(db, case_id, request.event)
+    return {"recipient": recipient, "cc": cc, "subject": subject, "body": body,
+            "fingerprint": preview_key(recipient, subject, body, cc),
             "dedupe_key": key}
 
 @router.get("/config")
@@ -118,7 +121,7 @@ def send(case_id: str, request: SendRequest, db: Session = Depends(get_db)):
     # Prepare authorization and MIME before reserving a send; neither operation sends mail.
     try:
         service = get_service()
-        raw = build_raw_email(p["recipient"], p["subject"], p["body"])
+        raw = build_raw_email(p["recipient"], p["subject"], p["body"], cc=p.get("cc"))
     except Exception:
         raise HTTPException(503, "Gmail authorization unavailable. Run the OAuth setup or check the token.")
     # Persist a unique reservation before the irreversible provider call.
@@ -128,6 +131,8 @@ def send(case_id: str, request: SendRequest, db: Session = Depends(get_db)):
                    dedupe_key=p["dedupe_key"], status="Reserved")
     try:
         db.add(row)
+        db.flush()
+        record_cc(db, email_id, p.get("cc"))
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -155,3 +160,4 @@ def send(case_id: str, request: SendRequest, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(500, "Gmail accepted the email, but log update failed. Inspect Sent; do not retry.")
     return {"email_id": email_id, "status": "Sent", "gmail_message_id": message_id, "recipient": p["recipient"]}
+# PHASE10_INTEGRATION

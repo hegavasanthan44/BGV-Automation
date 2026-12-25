@@ -57,3 +57,7 @@ def health_check():
 # PHASE9_SECURITY_INSTALL
 from backend.security_install import install_security
 install_security(app)
+
+from backend.routes import closure
+app.include_router(closure.router)
+# PHASE10_INTEGRATION

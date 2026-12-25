@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from backend.database import engine
 from backend.models.agent import AgentJob, now
 from backend.utils.agent_service import tick, get_control
+from backend.utils.closure_service import closure_tick
 
 # PostgreSQL session-level lock. All worker instances use this same lock.
 LOCK = 7315900716
@@ -35,6 +36,7 @@ def main():
                 with Session(engine) as db:
                     try:
                         tick(db)
+                        closure_tick(db)
                     except Exception as exc:
                         db.rollback()
                         print("Agent tick failed:", type(exc).__name__, "(check backend/database configuration)")
@@ -47,3 +49,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+# PHASE10_INTEGRATION

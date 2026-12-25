@@ -67,12 +67,15 @@ def email_key(case_id, event, recipient, token_hash="", missing=None, review=Non
     }
     return digest([case_id, event, recipient.casefold(), context])
 
-def preview_key(to, subject, body):
-    return digest([to, subject, body])
+def preview_key(to, subject, body, cc=None):
+    return digest([to, subject, body, cc] if cc else [to, subject, body])
 
-def build_raw_email(to, subject, body):
+def build_raw_email(to, subject, body, cc=None):
     msg = EmailMessage()
     msg["To"] = to
+    if cc:
+        msg["Cc"] = cc
     msg["Subject"] = subject
     msg.set_content(body)
     return urlsafe_b64encode(msg.as_bytes()).decode("ascii")
+# PHASE10_INTEGRATION

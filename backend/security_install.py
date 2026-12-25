@@ -36,11 +36,13 @@ class StaffGuard(BaseHTTPMiddleware):
             if roles=="public":
                 # Login route has specialized transactional audit and throttle.
                 return headers(await call_next(request))
-            if roles=="candidate":
+            if roles in ("candidate","vendor"):
                 token=bearer(request.headers.get("authorization",""))
-                if not token or token.startswith("staff_"):
+                if (not token or token.startswith("staff_")
+                        or (roles=="vendor" and not token.startswith("vendor_"))
+                        or (roles=="candidate" and token.startswith("vendor_"))):
                     await log("denied",401)
-                    return headers(response_error(401,"A valid private candidate link is required."))
+                    return headers(response_error(401,"A valid private access link is required."))
                 # Phase 2 endpoints perform the actual candidate token/case/expiry checks.
             else:
                 actor=await run_in_threadpool(authenticate,bearer(request.headers.get("authorization","")))
@@ -79,3 +81,4 @@ def install_security(app):
     app.add_exception_handler(RequestValidationError,safe_validation)
     app.add_middleware(StaffGuard)
     app.state.staff_security_installed=True
+# PHASE10_INTEGRATION

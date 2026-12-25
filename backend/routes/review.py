@@ -39,6 +39,9 @@ def review_results(case_id: str, db: Session = Depends(get_db)):
 def run_review(case_id: str, document_id: str, request: ReviewRequest, db: Session = Depends(get_db)):
     if not request.synthetic_only:
         raise HTTPException(400, "Confirm that these are fictional test data.")
+    db.scalar(select(VerificationCase).where(VerificationCase.case_id == case_id).with_for_update())
+    from backend.utils.closure_service import freeze_guard
+    freeze_guard(db, case_id)
     case, form = require_submission(db, case_id)
     doc = db.scalar(select(CandidateDocument).where(CandidateDocument.case_id == case_id,
                         CandidateDocument.document_id == document_id).with_for_update())
@@ -55,3 +58,4 @@ def run_review(case_id: str, document_id: str, request: ReviewRequest, db: Sessi
     row.reviewed_at = datetime.now(timezone.utc)
     db.commit()
     return result
+# PHASE10_INTEGRATION
