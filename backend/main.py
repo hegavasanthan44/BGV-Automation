@@ -61,3 +61,7 @@ install_security(app)
 from backend.routes import closure
 app.include_router(closure.router)
 # PHASE10_INTEGRATION
+
+from backend.routes import correction
+app.include_router(correction.router)
+# PHASE11_INTEGRATION

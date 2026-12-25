@@ -16,6 +16,7 @@ from backend.models.workflow_run import WorkflowRun
 from backend.utils.candidate_security import allowed_documents
 from backend.utils.document_review import extract_text, analyze_document
 from backend.utils.bgv_workflow import build_workflow
+from backend.utils.category_classification import current_review
 
 router = APIRouter(prefix="/workflow", tags=["LangGraph workflow - local prototype"])
 
@@ -69,7 +70,7 @@ def run_case(case_id: str, request: WorkflowRequest, db: Session = Depends(get_d
         if doc is None:
             raise HTTPException(409, "Document changed during workflow. Try again.")
         row = db.get(DocumentReview, doc.document_id)
-        if row is not None and not use_gemini:
+        if row is not None and not use_gemini and current_review(row.result):
             return row.result, "saved analysis"
         # Phase 3 already guards any Gemini request with synthetic fixture markers;
         # the client also confirmed the entire case is fictional.
@@ -106,3 +107,4 @@ def run_case(case_id: str, request: WorkflowRequest, db: Session = Depends(get_d
         db.rollback()
         raise HTTPException(500, "Workflow could not finish. Existing saved reviews were not changed.")
 # PHASE10_INTEGRATION
+# PHASE11_1_INTEGRATION

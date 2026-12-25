@@ -99,3 +99,11 @@ RULES += [
  ("POST",r"/vendor-portal/signed-report","vendor","vendor_signed_report"),
 ]
 # PHASE10_INTEGRATION
+
+RULES += [
+ ("GET",rf"/corrections/cases/{ID}",OPS,"correction_read"),
+ ("POST",rf"/corrections/cases/{ID}/request",OPS,"correction_request"),
+ ("GET",r"/correction-portal/session","correction","correction_session"),
+ ("POST",r"/correction-portal/replacement","correction","correction_replacement"),
+]
+# PHASE11_INTEGRATION

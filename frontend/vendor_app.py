@@ -1,5 +1,6 @@
 """Independent localhost vendor portal, no staff login or cross-case list."""
 import requests
+from classification_display import display_observation
 import streamlit as st
 
 st.set_page_config(page_title="BGV Vendor Portal",page_icon="📋",layout="wide")
@@ -50,7 +51,7 @@ try:
         with st.expander("Details: "+i["label"]):
             if i["ai_observation"] is not None:
                 st.caption("AI extraction observations only — not proof of authenticity.")
-                st.write("Provider:",i["provider"]);st.json(i["ai_observation"])
+                st.write("Provider:",i["provider"]);display_observation(st,i["ai_observation"])
             if p["report"]:
                 st.write("Vendor comment:",i["comment"])
             else:
@@ -78,3 +79,4 @@ try:
         st.info("Waiting for the worker to request the signed test report via Gmail.")
 except requests.RequestException:
     st.error("Unable to reach local backend. Check FastAPI on port 8000.")
+# PHASE11_INTEGRATION

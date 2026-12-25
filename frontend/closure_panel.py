@@ -1,5 +1,6 @@
 """Recruiter-only Phase 10 interface; existing staff session is reused."""
 import requests
+from classification_display import display_observation
 import streamlit as st
 from staff_auth import staff_get,staff_post
 from api_client import get_all_cases,error_message
@@ -45,6 +46,8 @@ def render_closure_panel():
         if p["closed_at"]:
             st.success("BGV COMPLETED — fictional test only")
             st.write("Closed by:",p["closed_by"]," · ",p["closed_at"])
+        elif p.get("correction_pending"):
+            st.warning("Correction pending. Old vendor access revoked; open Document Corrections for history.")
         elif p["revoked"]:
             st.error("Sharing revoked. Evidence retained; use a new fictional case.")
         elif p["grant"] and not p["fresh"]:
@@ -61,10 +64,22 @@ def render_closure_panel():
             st.warning("Automatic sending unavailable. Enable the enrolled case, global automation, Gmail and matching inboxes.")
         if not p["grant"] and not p["revoked"]:
             manifest=p["manifest"]
-            if manifest and p["handoff_stage"] in ("Prepared","Approved"):
+            if manifest and p["handoff_stage"] in ("Prepared","Approved") and p.get("package_current"):
                 st.subheader("Approve the current document package")
                 st.dataframe(manifest["documents"],hide_index=True,use_container_width=True)
-                st.write("Observations:",manifest["observations"])
+                obs=manifest["observations"]
+                if "category_exception_count" in obs:
+                    a,b,c,d=st.columns(4)
+                    a.metric("Category matches",obs["category_match_count"])
+                    b.metric("Category mismatches",obs["category_mismatch_count"])
+                    c.metric("Unknown categories",obs["category_unknown_count"])
+                    d.metric("Category exceptions",obs["category_exception_count"])
+                    if obs["category_exception_count"]:
+                        st.warning("Category exceptions require human inspection or correction before sharing.")
+                    st.caption("Confirmed differences count category and comparable field discrepancies; Unknown is separate. Mandatory labels are not verification.")
+                else:
+                    st.info("Historical report: category counters not available. For an unapproved case, rerun LangGraph locally to refresh using Phase 11.1.")
+                st.write("Observations:",obs)
                 st.write("Verification categories:",manifest["checks"])
                 ok=st.checkbox("I reviewed the latest AI observations, conditional applicability and exact fictional package. Approve sharing to the two owned test inboxes.",key="p10_approval_"+cid+"_"+p["fingerprint"])
                 if st.button("Approve vendor sharing",type="primary",disabled=not ok,key="p10_approve"):
@@ -77,7 +92,7 @@ def render_closure_panel():
                     st.write("Type:",i["kind"])
                     if i["ai_observation"] is not None:
                         st.write("AI provider:",i["provider"])
-                        st.json(i["ai_observation"])
+                        display_observation(st,i["ai_observation"])
                     st.write("Vendor result:",i["state"])
                     st.write("Vendor comment:",i["comment"] or "Not entered")
         if p["report"]:
@@ -105,3 +120,5 @@ def render_closure_panel():
         st.caption("Sent means Gmail accepted the message, not delivery. Reserved or uncertain sends are never automatically retried.")
     except requests.RequestException as e:
         st.error(error_message(e))
+# PHASE11_INTEGRATION
+# PHASE11_1_INTEGRATION

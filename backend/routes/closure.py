@@ -17,6 +17,7 @@ from backend.utils.closure_service import (lock_case,row_for,fresh,new_grant,acc
     accepted,mail_row,eligible,INVITE,SIGNED)
 from backend.utils.closure_policy import all_passed,updated_items
 from backend.utils.closure_cc import configured_inboxes
+from backend.utils.correction_guard import active_correction
 from backend.utils.security_policy import bearer
 from backend.utils.vendor_handoff import package, validate_report,safe_name,MAX_REPORT_BYTES
 from backend.utils.gmail_service import sending_enabled,token_path
@@ -66,7 +67,12 @@ def status(cid:str,db:Session=Depends(get_db)):
     if not case:raise HTTPException(404,"Case not found.")
     row=db.get(ClosureCase,cid)
     h=db.get(VendorHandoff,cid)
+    package_current=False
+    if h:
+        try:vendor.fresh(db,case,h,h.fingerprint);package_current=True
+        except HTTPException:pass
     data={"config":config(),"enabled":bool(row),"case_id":cid,"overall_status":case.overall_status,
+          "correction_pending":bool(active_correction(db,cid)),"package_current":package_current,
           "handoff_stage":h.stage if h else None,"fingerprint":h.fingerprint if h else None,
           "manifest":h.manifest if h else None}
     if not row:return data
@@ -218,3 +224,4 @@ def close(cid:str,req:Close,request:Request,db:Session=Depends(get_db)):
     vendor.event(db,h,"Phase 10 fictional BGV closed",{"report_id":req.report_id,"sha256":req.sha256})
     db.commit()
     return {"message":"BGV completed (fictional test). No employment decision."}
+# PHASE11_INTEGRATION

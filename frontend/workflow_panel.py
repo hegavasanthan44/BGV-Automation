@@ -59,6 +59,14 @@ def render_workflow_panel(case_id, docs):
         metrics[1].metric("Existing reviews reused", r["reused_analyses"])
         metrics[2].metric("Documents with differences", r["difference_count"])
         metrics[3].metric("Missing mandatory labels", len(r["missing_mandatory"]))
+        if "category_exception_count" in r:
+            a,b,c,d=st.columns(4)
+            a.metric("Category matches",r["category_match_count"])
+            b.metric("Category mismatches",r["category_mismatch_count"])
+            c.metric("Unknown categories",r["category_unknown_count"])
+            d.metric("Category exceptions",r["category_exception_count"])
+        else:
+            st.info("Historical workflow report. For an unapproved case, run LangGraph locally to refresh category counts.")
         st.write(f"New analyses: {r['new_analyses']} · Gemini used on {r['gemini_used']} of {r['gemini_requested']} requested documents.")
         for step in r["steps"]:
             st.write("✓ " + step)
@@ -72,6 +80,7 @@ def render_workflow_panel(case_id, docs):
         for d in r["documents"]:
             rows.append({"Document": d["declared_type"], "Suggested": d["suggested_type"],
               "Provider": d["provider"], "Source": d["source"],
+              "Category": ("Unknown — inspect" if not d.get("suggested_type") or d["suggested_type"]=="Unknown" else "Mismatch" if d["label_differs"] else "Match — category only"),
               "Differences": ", ".join((["Category"] if d["label_differs"] else []) + d["differing_fields"]) or "None reported",
               "Not comparable": ", ".join(d["not_comparable"]) or "None reported",
               "Manual inspection": "Required" if d["needs_inspection"] else "Review original"})
@@ -80,3 +89,5 @@ def render_workflow_panel(case_id, docs):
         st.info(r["next_action"] + ". No official verification decision has been made.")
         if len(history) > 1:
             st.caption(f"{len(history)} most recent workflow runs stored; run history is not a clearance record.")
+# PHASE11_INTEGRATION
+# PHASE11_1_INTEGRATION

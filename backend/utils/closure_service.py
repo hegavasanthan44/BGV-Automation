@@ -34,6 +34,9 @@ def row_for(db,cid):
     return row
 
 def freeze_guard(db,cid):
+    from backend.utils.correction_guard import active_correction
+    if active_correction(db,cid):
+        raise HTTPException(409,"Phase 11 correction is pending; review and package changes are paused.")
     row=db.get(ClosureCase,cid)
     if row and row.grant_id:
         raise HTTPException(409,"Phase 10 owns this approved snapshot. Use Vendor Closure; earlier review/handoff mutations are locked.")
@@ -222,3 +225,4 @@ def closure_tick(db):
         except Exception as exc:
             db.rollback()
             print("Phase 10 vendor task blocked:",type(exc).__name__,"(inspect local Vendor Closure status)")
+# PHASE11_INTEGRATION

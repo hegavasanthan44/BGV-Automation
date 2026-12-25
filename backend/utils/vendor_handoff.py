@@ -4,6 +4,7 @@ import io
 import json
 import re
 import zipfile
+from backend.utils.category_classification import optional_manifest_counts
 
 MAX_PACKAGE_BYTES = 50 * 1024 * 1024
 MAX_REPORT_BYTES = 10 * 1024 * 1024
@@ -22,9 +23,9 @@ def build_manifest(case_id, bgv_type, vendor, run_id, docs, report, checks):
     return {
         "case_id": case_id, "bgv_type": bgv_type, "vendor": vendor,
         "workflow_run_id": run_id, "documents": sorted(docs, key=lambda d: d["document_id"]),
-        "observations": {k: report.get(k) for k in (
+        "observations": {**{k: report.get(k) for k in (
             "total_documents", "analyzed_documents", "difference_count", "inspection_count",
-            "missing_mandatory", "conditional_for_human_review")},
+            "missing_mandatory", "conditional_for_human_review")}, **optional_manifest_counts(report)},
         "checks": list(checks), "purpose": "Fictional test only; no verification decision."
     }
 
@@ -86,3 +87,4 @@ def transition(stage, action):
     if (stage, action) not in mapping:
         raise ValueError("Action is not available at this stage.")
     return mapping[stage, action]
+# PHASE11_1_INTEGRATION

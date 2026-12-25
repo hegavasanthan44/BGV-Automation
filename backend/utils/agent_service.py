@@ -59,6 +59,9 @@ def latest_run(db, cid):
 
 def snapshot(db, enrollment):
     cid = enrollment.case_id
+    from backend.utils.correction_guard import active_correction
+    if active_correction(db,cid):
+        return [], None
     case = db.get(VerificationCase, cid)
     sub = db.get(CandidateSubmission, cid)
     submitted = bool(sub and sub.submitted_at)
@@ -215,3 +218,4 @@ def tick(db):
             update_job(db, job_id, "Pending", f"{code}; local retry scheduled in 30 seconds.", retry=True)
         else:
             update_job(db, job_id, "Needs review", f"{code}; inspect the relevant dashboard/log. Not automatically retried.")
+# PHASE11_INTEGRATION

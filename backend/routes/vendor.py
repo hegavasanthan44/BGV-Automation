@@ -37,12 +37,15 @@ def guard(value):
     if not value:
         raise HTTPException(400, "Confirm fictional test data only.")
 
-def case_lock(db, cid):
+def case_lock(db, cid, allow_phase11_prepare=False):
     case = db.scalar(select(VerificationCase).where(VerificationCase.case_id == cid).with_for_update())
     if case is None:
         raise HTTPException(404, "Case not found.")
     from backend.utils.closure_service import freeze_guard
     freeze_guard(db, cid)
+    if not allow_phase11_prepare:
+        from backend.utils.correction_guard import guard_legacy_handoff
+        guard_legacy_handoff(db,cid)
     return case
 
 def current_manifest(db, case):
@@ -115,7 +118,7 @@ def status(cid: str, db: Session = Depends(get_db)):
 @router.post("/cases/{cid}/prepare")
 def prepare(cid: str, req: Confirm, db: Session = Depends(get_db)):
     guard(req.synthetic_only)
-    case = case_lock(db, cid)
+    case = case_lock(db, cid, allow_phase11_prepare=True)
     row = db.get(VendorHandoff, cid)
     if row and row.stage in ("Handoff recorded", "Response received"):
         raise HTTPException(409, "A handoff is already recorded; it cannot be replaced.")
@@ -230,3 +233,4 @@ def report_download(cid: str, rid: str, req: Confirm, db: Session = Depends(get_
         "Content-Disposition": f'attachment; filename="{safe_name(row.filename)}"',
         "Cache-Control": "no-store"})
 # PHASE10_INTEGRATION
+# PHASE11_INTEGRATION

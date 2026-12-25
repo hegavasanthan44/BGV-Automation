@@ -4,6 +4,7 @@ import os
 import re
 from datetime import date, datetime
 from pathlib import Path
+from backend.utils.category_classification import CATEGORY_CLASSIFIER_VERSION,catalog_type
 
 MAX_TEXT = 20000
 MAX_PAGES = 10
@@ -174,7 +175,9 @@ def gemini_suggestion(text, allowed):
     return classification, fields
 
 def analyze_document(text, method, notes, declared, allowed, form, use_gemini=False):
-    detected = detect_type(text, allowed)
+    # Checklist controls uploads; the classification vocabulary includes all known categories.
+    catalog = list(dict.fromkeys([*LABELS, *allowed]))
+    detected = catalog_type(text, catalog)
     fields = local_fields(text)
     provider = "Local rules"
     if use_gemini:
@@ -184,15 +187,18 @@ def analyze_document(text, method, notes, declared, allowed, form, use_gemini=Fa
             notes = notes + ["Gemini skipped: no extracted text."]
         else:
             try:
-                suggestion, ai_fields = gemini_suggestion(text[:8000], allowed)
+                suggestion, ai_fields = gemini_suggestion(text[:8000], catalog)
                 provider = "Gemini + local comparison"
-                if suggestion != "Unknown":
+                if detected == "Unknown" and suggestion != "Unknown":
                     detected = suggestion
+                elif suggestion != "Unknown" and suggestion != detected:
+                    notes = notes + ["Gemini and literal category differ; manual inspection required. Literal category retained."]
                 fields = {**ai_fields, **fields}
             except Exception:
                 notes = notes + ["Gemini request failed; local results retained. Check private API configuration, model access and quota."]
     return {
         "provider": provider,
+        "category_classifier_version": CATEGORY_CLASSIFIER_VERSION,
         "extraction_method": method,
         "declared_type": declared,
         "suggested_type": detected,
@@ -202,3 +208,4 @@ def analyze_document(text, method, notes, declared, allowed, form, use_gemini=Fa
         "notes": notes,
         "review_state": "Human review required"
     }
+# PHASE11_1_INTEGRATION

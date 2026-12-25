@@ -5,7 +5,7 @@ from statistics import mean
 
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 STAGES = ["Collecting documents", "Awaiting workflow", "Awaiting package approval",
-          "Approved for test export", "Handoff recorded", "Vendor response received", "BGV completed"]
+          "Approved for test export", "Handoff recorded", "Vendor response received", "BGV completed", "Correction requested"]
 JOB_STATES = ["Pending", "Running", "Succeeded", "Needs review", "Failed", "Skipped"]
 
 def as_utc(value):
@@ -75,7 +75,7 @@ def build_snapshot(data, filters, generated_at):
         latest = max(ws,key=lambda r:(as_utc(r["created_at"]),r["run_id"])) if ws else None
         current = current_workflow(latest,ds,rs,submitted)
         h = handoffs.get(cid)
-        stage = STAGES[6] if c["stored_case_status"] == "Completed" else derive_stage(submitted,current,h,latest)
+        stage = STAGES[7] if c["stored_case_status"] == "Correction requested" else STAGES[6] if c["stored_case_status"] == "Completed" else derive_stage(submitted,current,h,latest)
         mandatory = set(c.get("mandatory") or [])
         missing = sorted(mandatory - {d["document_type"] for d in ds})
         first = min((as_utc(r["created_at"]) for r in ws if submitted and as_utc(r["created_at"])>=as_utc(submitted)),default=None)
@@ -142,7 +142,7 @@ def build_snapshot(data, filters, generated_at):
       "emails_accepted":email_counts.get("Sent",0),
       "email_attention":sum(m["status"] in ("Reserved","Uncertain - inspect Sent") for m in es),
       "handoffs_recorded":stages[STAGES[4]]+stages[STAGES[5]]+stages[STAGES[6]],"vendor_response_cases":stages[STAGES[5]]+stages[STAGES[6]],
-      "completed_cases":stages[STAGES[6]],
+      "completed_cases":stages[STAGES[6]],"correction_cases":stages[STAGES[7]],
       "vendor_reports":sum(c["vendor_reports"] for c in cases),
       "avg_submission_to_first_report_min":avg(c["first_review_minutes"] for c in cases),
       "avg_successful_job_turnaround_min":avg(minutes_between(j["created_at"],j["updated_at"]) for j in js if j["state"]=="Succeeded")}
@@ -154,3 +154,4 @@ def build_snapshot(data, filters, generated_at):
         "daily_activity":[{"date":d,**v} for d,v in sorted(daily.items())],
         "cases":cases}
 # PHASE10_INTEGRATION
+# PHASE11_INTEGRATION

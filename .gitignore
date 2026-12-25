@@ -26,3 +26,7 @@ BGV_Monitoring.xlsx
 # Phase 10 local artifacts
 .phase10_backups/
 Fictional_Signed_BGV_Report.pdf
+
+# Phase 11 local files
+.phase11_backups/
+.phase11_1_backups/

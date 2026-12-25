@@ -1,6 +1,7 @@
 """LangGraph document-review workflow. No employment/verification decisions."""
 from typing_extensions import TypedDict
 from langgraph.graph import StateGraph, START, END
+from backend.utils.category_classification import category_counts
 
 class WorkflowState(TypedDict, total=False):
     case_id: str
@@ -49,6 +50,7 @@ def summarize(state):
         "gemini_requested": sum(r["gemini_requested"] for r in rows),
         "gemini_used": sum(r["gemini_requested"] and r["provider"].startswith("Gemini") for r in rows),
         "difference_count": sum(r["label_differs"] or bool(r["differing_fields"]) for r in rows),
+        **category_counts(rows),
         "inspection_count": sum(bool(r["needs_inspection"]) for r in rows),
         "missing_mandatory": state.get("missing", []),
         "conditional_for_human_review": state.get("conditional", []),
@@ -100,3 +102,4 @@ def build_workflow(load_inventory, process_document):
     graph.add_edge("process_documents", "assemble_report")
     graph.add_edge("assemble_report", END)
     return graph.compile()
+# PHASE11_1_INTEGRATION

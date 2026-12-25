@@ -1,0 +1,2 @@
+# Phase 11 uses only dependencies already installed in Phases 1–10.
+# No new third-party packages needed.

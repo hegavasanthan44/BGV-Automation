@@ -49,7 +49,7 @@ def show_checklist(checklist):
 
 with st.sidebar:
     st.title("🛡️ PWC BGV")
-    page = st.radio("Navigation", ["Dashboard", "Create BGV Case", "View BGV Cases","Email Communication","Vendor Handoff","Autonomous Agent","Monitoring & Reports", "Vendor Closure"])
+    page = st.radio("Navigation", ["Dashboard", "Create BGV Case", "View BGV Cases","Email Communication","Vendor Handoff","Autonomous Agent","Monitoring & Reports", "Vendor Closure", "Document Corrections"])
     st.divider()
     try:
         health = check_backend()
@@ -140,6 +140,10 @@ try:
             st.subheader("Document Checklist")
             show_checklist(case["document_checklist"])
 
+    elif page == "Document Corrections":
+        from correction_panel import render_correction_panel
+        render_correction_panel()
+
     elif page == "Vendor Closure":
         from closure_panel import render_closure_panel
         render_closure_panel()
@@ -220,3 +224,4 @@ except requests.RequestException as error:
 st.divider()
 st.caption("Development prototype · Synthetic data only")
 # PHASE10_INTEGRATION
+# PHASE11_INTEGRATION
