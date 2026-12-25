@@ -53,3 +53,7 @@ def health_check():
         return {"backend": "Healthy", "database": "Connected", "status": "Running"}
     except SQLAlchemyError:
         raise HTTPException(503, "Database connection failed")
+
+# PHASE9_SECURITY_INSTALL
+from backend.security_install import install_security
+install_security(app)

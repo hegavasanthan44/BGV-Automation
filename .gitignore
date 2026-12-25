@@ -16,3 +16,9 @@ documents/
 secrets/
 credentials.json
 token.json
+
+# Phase 9 private local files
+.phase9_backups/
+BGV_Monitoring.pdf
+BGV_Monitoring.xlsx
+*_TEST.zip

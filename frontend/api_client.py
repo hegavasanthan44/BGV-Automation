@@ -1,3 +1,4 @@
+from staff_auth import staff_request
 import requests
 
 BASE_URL = "http://127.0.0.1:8000"
@@ -5,7 +6,7 @@ BASE_URL = "http://127.0.0.1:8000"
 
 def request_json(method, path, token=None, **kwargs):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
-    response = requests.request(
+    response = staff_request(
         method, BASE_URL + path, headers=headers, timeout=30, **kwargs
     )
     response.raise_for_status()

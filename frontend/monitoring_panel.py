@@ -1,4 +1,5 @@
 """Unified read-only dashboard for the existing Streamlit recruiter app."""
+from staff_auth import staff_get
 from datetime import date, timedelta
 import pandas as pd
 import plotly.express as px
@@ -9,7 +10,7 @@ from api_client import error_message
 API="http://127.0.0.1:8000/monitoring"
 PALETTE=["#1D4ED8","#0F766E","#D97706","#64748B","#7C3AED","#B91C1C"]
 def api(path,params=None,binary=False):
-    r=requests.get(API+path,params=params,timeout=90);r.raise_for_status()
+    r=staff_get(API+path,params=params,timeout=90);r.raise_for_status()
     return r.content if binary else r.json()
 
 def plot_counts(data,title,horizontal=False):

@@ -1,4 +1,5 @@
 """Recruiter-side email panel. No automatic real delivery."""
+from staff_auth import staff_request
 import requests
 import streamlit as st
 import pandas as pd
@@ -9,7 +10,7 @@ EVENTS = {"Candidate invitation": "invitation", "Missing document reminder": "mi
           "Recruiter review notification": "review_notice"}
 
 def api(method, path, **kwargs):
-    r = requests.request(method, API + path, timeout=90, **kwargs)
+    r = staff_request(method, API + path, timeout=90, **kwargs)
     r.raise_for_status()
     return r.json()
 

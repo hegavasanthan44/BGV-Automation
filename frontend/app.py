@@ -10,6 +10,10 @@ from api_client import (
 )
 
 st.set_page_config(page_title="PWC BGV Automation", page_icon="🛡️", layout="wide")
+
+# PHASE9_STAFF_GATE
+from staff_auth import require_staff
+require_staff(("admin", "recruiter"))
 st.markdown("""
 <style>
 .block-container {padding-top: 2.5rem; max-width: 1400px;}

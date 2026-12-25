@@ -1,4 +1,5 @@
 """Recruiter-side local vendor handoff workspace."""
+from staff_auth import staff_request
 import pandas as pd
 import requests
 import streamlit as st
@@ -8,7 +9,7 @@ API = "http://127.0.0.1:8000"
 STATES = ["Pending", "Requested", "Response received", "Needs clarification"]
 
 def call(method, path, binary=False, **kwargs):
-    r = requests.request(method, API + path, timeout=90, **kwargs)
+    r = staff_request(method, API + path, timeout=90, **kwargs)
     r.raise_for_status()
     return r.content if binary else r.json()
 

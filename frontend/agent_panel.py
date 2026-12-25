@@ -1,4 +1,5 @@
 """Local agent monitoring; regular Streamlit refresh does not start jobs."""
+from staff_auth import staff_request
 import pandas as pd
 import requests
 import streamlit as st
@@ -6,7 +7,7 @@ from api_client import get_all_cases, get_case, error_message
 
 API = "http://127.0.0.1:8000"
 def api(method, path, **kwargs):
-    r = requests.request(method, API + path, timeout=30, **kwargs)
+    r = staff_request(method, API + path, timeout=30, **kwargs)
     r.raise_for_status()
     return r.json()
 

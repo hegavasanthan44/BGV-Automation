@@ -1,4 +1,5 @@
 """Phase 3 reviewer UI. Replace frontend/review_app.py only."""
+from staff_auth import staff_request
 from html import escape
 import requests
 import streamlit as st
@@ -6,6 +7,10 @@ from api_client import get_all_cases, error_message
 from workflow_panel import render_workflow_panel
 
 st.set_page_config(page_title="BGV Document Review", page_icon="📄", layout="wide")
+
+# PHASE9_STAFF_GATE
+from staff_auth import require_staff
+require_staff(("admin", "recruiter", "reviewer"))
 
 st.markdown("""
 <style>
@@ -119,7 +124,7 @@ def kpi(label, value, note, color="#2563EB"):
     st.markdown(f'<div class="bgv-kpi" style="border-left-color:{color}"><div class="kpi-title">{safe(label)}</div><div class="kpi-number">{safe(value)}</div><div class="kpi-note">{safe(note)}</div></div>', unsafe_allow_html=True)
 
 def api(method, path, **kwargs):
-    response = requests.request(method, URL + path, timeout=180, **kwargs)
+    response = staff_request(method, URL + path, timeout=180, **kwargs)
     response.raise_for_status()
     return response.json()
 

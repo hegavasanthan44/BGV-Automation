@@ -1,4 +1,5 @@
 """Add the case-level LangGraph controls to the existing recruiter review screen."""
+from staff_auth import staff_request
 import requests
 import streamlit as st
 import pandas as pd
@@ -7,7 +8,7 @@ from api_client import error_message
 API = "http://127.0.0.1:8000"
 
 def api(method, path, **kwargs):
-    response = requests.request(method, API + path, timeout=600, **kwargs)
+    response = staff_request(method, API + path, timeout=600, **kwargs)
     response.raise_for_status()
     return response.json()
 
