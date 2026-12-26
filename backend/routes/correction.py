@@ -1,3 +1,5 @@
+from backend.utils.discrepancy_policy import document_discrepancy
+from backend.utils.discrepancy_service import history_comparison
 from fastapi import APIRouter, Depends, HTTPException, Request, Header, Form, File, UploadFile
 from pydantic import BaseModel,Field
 from sqlalchemy import select
@@ -24,6 +26,7 @@ class CorrectionRequest(BaseModel):
     document_id:str=Field(max_length=36)
     fingerprint:str=Field(min_length=64,max_length=64)
     reason:str=Field(min_length=1,max_length=500)
+    review_digest:str | None=Field(default=None,min_length=64,max_length=64)
 
 @router.get("/corrections/cases/{cid}")
 def status(cid:str,db:Session=Depends(get_db)):
@@ -31,8 +34,6 @@ def status(cid:str,db:Session=Depends(get_db)):
     if not case:raise HTTPException(404,"Case not found.")
     row=db.get(ClosureCase,cid)
     h=db.get(VendorHandoff,cid)
-    if not row:
-        return {"enabled":False,"case_id":cid}
     current=False
     if h:
         try:vendor.fresh(db,case,h,h.fingerprint);current=True
@@ -42,7 +43,8 @@ def status(cid:str,db:Session=Depends(get_db)):
         CandidateDocument.filename,DocumentReview.result).outerjoin(DocumentReview,
             CandidateDocument.document_id==DocumentReview.document_id)
         .where(CandidateDocument.case_id==cid).order_by(CandidateDocument.document_type)).all()
-    items={i["id"]:i for i in row.items}
+    current_results={d.document_id:d.result for d in docs}
+    items={i["id"]:i for i in row.items} if row else {}
     documents=[]
     for d in docs:
         result=d.result or {}
@@ -50,7 +52,10 @@ def status(cid:str,db:Session=Depends(get_db)):
         documents.append({"document_id":d.document_id,"type":d.document_type,"filename":d.filename,
             "suggested":result.get("suggested_type","Unknown"),
             "category":classification_state(result.get("suggested_type"),result.get("type_observation")=="Different label",d.document_type),
-            "vendor_state":item.get("state","Pending"),"vendor_comment":item.get("comment","")})
+            "vendor_state":item.get("state","Pending"),"vendor_comment":item.get("comment",""),
+            "discrepancy":document_discrepancy(result,d.document_type)})
+    if not row:
+        return {"enabled":False,"case_id":cid,"documents":documents}
     history=[]
     for r in db.scalars(select(DocumentCorrection).where(DocumentCorrection.case_id==cid)
                          .order_by(DocumentCorrection.created_at.desc())):
@@ -61,7 +66,8 @@ def status(cid:str,db:Session=Depends(get_db)):
             "reason":r.reason,"requested_by":r.requested_by,"created_at":r.created_at,"replaced_at":r.replaced_at,
             "expires_at":r.expires_at,"expired":r.expires_at<=now(),
             "email_status":m.status if m else "Not sent",
-            "revision_grant":r.prior_snapshot.get("grant_id")})
+            "revision_grant":r.prior_snapshot.get("grant_id"),
+            "comparison":history_comparison(r,current_results)})
     active=any(r["state"]=="Requested" for r in history)
     eligible=(not row.closed_at and not row.revoked and not row.signed_report_id
               and not cl.mail_row(db,row,cl.SIGNED) and not active and current
@@ -78,7 +84,7 @@ def request(cid:str,req:CorrectionRequest,http_request:Request,db:Session=Depend
     if not req.synthetic_only or not req.human_reviewed:
         raise HTTPException(400,"Confirm fictional test and human-reviewed correction.")
     rid=service.request_correction(db,cid,req.document_id,req.fingerprint,req.reason,
-                                   http_request.state.staff["username"])
+                                   http_request.state.staff["username"],review_digest_expected=req.review_digest)
     return {"request_id":rid,"message":"Correction authorized; prior vendor access revoked. Agent will send test email."}
 
 @router.get("/correction-portal/session")
@@ -96,3 +102,4 @@ def replacement(file:UploadFile=File(...),synthetic_only:bool=Form(False),
         new=service.replace_document(db,case,row,r,file.filename,file.file.read(MAX_BYTES+1))
         return {"document_id":new,"message":"Replacement received. This private link is now closed. Agent will reanalyse."}
     finally:file.file.close()
+# PHASE16_INTEGRATION

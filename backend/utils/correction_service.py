@@ -1,4 +1,5 @@
 """Controlled revision of a submitted fictional document. Same case; new inventory and approval."""
+from backend.utils.discrepancy_policy import review_digest,document_discrepancy,summarize_review,VERSION
 import hashlib
 from datetime import timedelta
 from uuid import uuid4
@@ -40,7 +41,7 @@ def current_eligible(db,r,row):
                 and row.grant_id==r.prior_snapshot.get("grant_id")
                 and not row.closed_at and not row.signed_report_id and cl.eligible(db,row))
 
-def request_correction(db,cid,document_id,expected,reason,actor):
+def request_correction(db,cid,document_id,expected,reason,actor,review_digest_expected=None):
     case=cl.lock_case(db,cid)
     row=cl.row_for(db,cid)
     h=vendor.get_row(db,cid)
@@ -66,6 +67,10 @@ def request_correction(db,cid,document_id,expected,reason,actor):
     if hashlib.sha256(bytes(d.content)).hexdigest()!=d.sha256:
         raise HTTPException(409,"Original bytes do not match recorded digest.")
     rev=db.get(DocumentReview,document_id)
+    reviewed=rev.result if rev else None
+    if review_digest_expected is not None and review_digest(reviewed)!=review_digest_expected:
+        raise HTTPException(409,"Review changed; refresh and explicitly authorize the current observation.")
+    draft=document_discrepancy(reviewed,d.document_type)
     rid=str(uuid4())
     try:token=correction_token(cl.SECRET.read_bytes(),cid,rid)
     except (OSError,ValueError):raise HTTPException(409,"Agent secret unavailable.")
@@ -74,6 +79,9 @@ def request_correction(db,cid,document_id,expected,reason,actor):
            "case_verification_checklist":case.verification_checklist,"prior_overall_status":case.overall_status,
            "old_extension":d.extension,"old_uploaded_at":d.uploaded_at.isoformat(),
            "reviewed_at":rev.reviewed_at.isoformat() if rev else None}
+    prior["phase16"]={"version":VERSION,"before":summarize_review(reviewed,d.document_type),
+                      "draft":draft["draft"],"draft_kind":draft["kind"],
+                      "reason_matches_draft":reason==draft["draft"],"review_digest":draft["review_digest"]}
     request=DocumentCorrection(request_id=rid,case_id=cid,state="Requested",reason=reason,
         document_id=d.document_id,document_type=d.document_type,original_filename=d.filename,
         original_sha256=d.sha256,original_content=bytes(d.content),original_review=rev.result if rev else None,
@@ -193,3 +201,4 @@ def correction_tick(db):
         except Exception as exc:
             db.rollback()
             print("Phase 11 correction task blocked:",type(exc).__name__,"(inspect Document Corrections)")
+# PHASE16_INTEGRATION

@@ -1,4 +1,5 @@
 """Staff-only correction authorization, request history and explicit classification states."""
+from discrepancy_panel import render_discrepancies,render_correction_authorization,render_correction_history
 import requests
 import streamlit as st
 from staff_auth import staff_get,staff_post
@@ -18,7 +19,8 @@ def render_correction_panel():
         path=BASE+"/corrections/cases/"+cid
         res=staff_get(path,timeout=30);res.raise_for_status();p=res.json()
         if not p["enabled"]:
-            st.info("Enable Phase 10 for this fictional case before requesting a correction.");return
+            render_discrepancies(st,p,cid)
+            st.info("Discrepancy report is read-only until Phase 10 is enabled for this fictional case.");return
         st.write("Case status:",p["case_status"])
         st.write("Test To:",p["test_to"]," · CC:",p["test_cc"])
         if p["active"]:
@@ -26,6 +28,7 @@ def render_correction_panel():
         elif p["closed"]:st.success("Completed case is immutable.")
         elif not p["current"]:st.info("Waiting for a fresh reviewed handoff package from the existing worker.")
         elif not p["can_request"]:st.info("Correction unavailable: check automation, current approval and signed-report stage.")
+        render_discrepancies(st,p,cid)
         st.subheader("Current document categories")
         st.caption("Match is only a category observation, not verification. Unknown requires inspection.")
         if p["documents"]:
@@ -38,29 +41,18 @@ def render_correction_panel():
             b.metric("Category mismatches",mismatches)
             c.metric("Unknown categories",unknown)
             d.metric("Category exceptions",mismatches+unknown)
-            st.dataframe([{k:v for k,v in d.items() if k!="document_id"} for d in p["documents"]],
+            st.dataframe([{k:v for k,v in d.items() if k not in ("document_id","discrepancy")} for d in p["documents"]],
                          hide_index=True,use_container_width=True)
         if p["can_request"] and p["documents"]:
-            documents={d["document_id"]:d for d in p["documents"]}
-            with st.form("correction_form_"+cid):
-                doc=st.selectbox("Document requiring replacement",list(documents),
-                    format_func=lambda x:documents[x]["type"]+" — "+documents[x]["filename"])
-                reason=st.text_area("Fictional correction reason shown to candidate",max_chars=500)
-                ok=st.checkbox("I reviewed the exact current document and authorize a fictional replacement. Revoke the old vendor package and require fresh approval.")
-                submit=st.form_submit_button("Authorize correction",type="primary")
-            if submit:
-                if not ok or not reason.strip():
-                    st.error("Confirm approval and enter the specific reason.")
-                else:
-                    r=staff_post(path+"/request",json={"synthetic_only":True,"human_reviewed":True,
-                        "document_id":doc,"fingerprint":p["fingerprint"],"reason":reason},timeout=30)
-                    r.raise_for_status();st.rerun()
+            render_correction_authorization(st,p,cid,path,staff_post)
         st.subheader("Correction history")
         if p["history"]:
-            st.dataframe(p["history"],hide_index=True,use_container_width=True)
+            st.dataframe([{k:v for k,v in r.items() if k!="comparison"} for r in p["history"]],hide_index=True,use_container_width=True)
+            render_correction_history(st,p,cid)
             st.caption("Original bytes, review and old vendor snapshot retained in PostgreSQL. No old vendor link is reactivated.")
         else:st.info("No correction requests for this case.")
         st.caption("Sent means Gmail accepted the email, not delivery. No automatic replay of uncertain or reserved emails.")
     except requests.RequestException as e:
         st.error(error_message(e))
 # PHASE11_1_INTEGRATION
+# PHASE16_INTEGRATION

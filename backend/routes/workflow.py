@@ -1,4 +1,5 @@
 """Local-only, user-triggered LangGraph workflow API for fictional cases."""
+from backend.utils.discrepancy_service import capture_replacement_review
 from backend.utils.field_comparison import compare_review
 from backend.utils.advanced_ocr import extract_document, add_diagnostics
 from backend.utils.company_policy_service import require_collection_ready
@@ -89,6 +90,7 @@ def run_case(case_id: str, request: WorkflowRequest, db: Session = Depends(get_d
             db.add(row)
         row.result = result
         row.reviewed_at = datetime.now(timezone.utc)
+        capture_replacement_review(db,case_id,doc,result,row.reviewed_at,"LangGraph")
         return result, "new analysis"
 
     try:
@@ -118,3 +120,4 @@ def run_case(case_id: str, request: WorkflowRequest, db: Session = Depends(get_d
 # PHASE12_INTEGRATION
 # PHASE14_INTEGRATION
 # PHASE15_INTEGRATION
+# PHASE16_INTEGRATION

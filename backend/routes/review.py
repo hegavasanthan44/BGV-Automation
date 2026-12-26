@@ -1,3 +1,4 @@
+from backend.utils.discrepancy_service import capture_replacement_review
 from backend.utils.field_comparison import compare_review
 from backend.utils.advanced_ocr import extract_document, add_diagnostics
 from datetime import datetime, timezone
@@ -61,8 +62,10 @@ def run_review(case_id: str, document_id: str, request: ReviewRequest, db: Sessi
         db.add(row)
     row.result = result
     row.reviewed_at = datetime.now(timezone.utc)
+    capture_replacement_review(db,case_id,doc,result,row.reviewed_at,"Individual review")
     db.commit()
     return result
 # PHASE10_INTEGRATION
 # PHASE14_INTEGRATION
 # PHASE15_INTEGRATION
+# PHASE16_INTEGRATION
