@@ -103,6 +103,8 @@ def run_case(case_id: str, request: WorkflowRequest, db: Session = Depends(get_d
         created = datetime.now(timezone.utc)
         db.add(WorkflowRun(run_id=run_id, case_id=case_id, created_at=created,
                           status="Awaiting Human Review", report=report))
+        from backend.utils.form_revision_service import capture_workflow
+        capture_workflow(db,case_id,form.form_data,run_id,created)
         db.commit()
         return {"run_id": run_id, "created_at": created,
                 "status": "Awaiting Human Review", "report": report}
@@ -121,3 +123,4 @@ def run_case(case_id: str, request: WorkflowRequest, db: Session = Depends(get_d
 # PHASE14_INTEGRATION
 # PHASE15_INTEGRATION
 # PHASE16_INTEGRATION
+# PHASE17_INTEGRATION

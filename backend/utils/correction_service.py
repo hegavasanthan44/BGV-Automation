@@ -114,6 +114,8 @@ def authenticate(db,token):
     return case,row,r
 
 def replace_document(db,case,row,r,filename,data):
+    if r.prior_snapshot.get("phase17"):
+        raise HTTPException(400,"This link requires a form field revision.")
     h=vendor.get_row(db,case.case_id)
     if h.fingerprint!=r.prior_snapshot["fingerprint"] or row.grant_id!=r.prior_snapshot["grant_id"]:
         raise HTTPException(409,"Approved snapshot changed; inspect case.")
@@ -158,10 +160,11 @@ def send_one(db,rid,cid):
     if not r or not current_eligible(db,r,row) or mail_row(db,r):
         db.rollback();return False
     token=token_for(r)
-    subject="[BGV TEST] Document correction requested"
+    form_revision=bool(r.prior_snapshot.get("phase17"))
+    subject="[BGV TEST] Form field correction requested" if form_revision else "[BGV TEST] Document correction requested"
     # Reason stays in the case-scoped portal; no private document contents or candidate details in email.
     body=("Fictional local test only. No real candidate action requested.\n"
-          +"Case: "+cid+"\nPlease review the requested correction and upload a replacement dummy file.\n"
+          +"Case: "+cid+("\nPlease inspect and revise the authorized fictional form field.\n" if form_revision else "\nPlease review the requested correction and upload a replacement dummy file.\n")
           +"Private localhost portal: http://127.0.0.1:8505/?token="+token+"\nKeep this link private.")
     service=get_service()
     raw=build_raw_email(row.test_to,subject,body,cc=row.test_cc)
@@ -202,3 +205,4 @@ def correction_tick(db):
             db.rollback()
             print("Phase 11 correction task blocked:",type(exc).__name__,"(inspect Document Corrections)")
 # PHASE16_INTEGRATION
+# PHASE17_INTEGRATION

@@ -57,8 +57,8 @@ def current_manifest(db, case):
         raise HTTPException(409, "Finalize candidate submission first.")
     run = db.scalar(select(WorkflowRun).where(WorkflowRun.case_id == case.case_id)
                     .order_by(WorkflowRun.created_at.desc(), WorkflowRun.run_id.desc()).limit(1))
-    if run is None:
-        raise HTTPException(409, "Run the LangGraph document review first.")
+    if run is None or sub.updated_at > run.created_at:
+        raise HTTPException(409, "Run a fresh LangGraph document review for the current submission first.")
     fields = (CandidateDocument.document_id, CandidateDocument.document_type,
               CandidateDocument.filename, CandidateDocument.size_bytes, CandidateDocument.sha256)
     docs = [dict(r) for r in db.execute(select(*fields).where(
@@ -240,3 +240,4 @@ def report_download(cid: str, rid: str, req: Confirm, db: Session = Depends(get_
 # PHASE11_INTEGRATION
 # PHASE12_INTEGRATION
 # PHASE13_INTEGRATION
+# PHASE17_INTEGRATION

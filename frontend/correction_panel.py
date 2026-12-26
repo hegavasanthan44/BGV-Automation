@@ -1,4 +1,5 @@
 """Staff-only correction authorization, request history and explicit classification states."""
+from form_revision_panel import render_form_revision
 from discrepancy_panel import render_discrepancies,render_correction_authorization,render_correction_history
 import requests
 import streamlit as st
@@ -45,9 +46,11 @@ def render_correction_panel():
                          hide_index=True,use_container_width=True)
         if p["can_request"] and p["documents"]:
             render_correction_authorization(st,p,cid,path,staff_post)
-        st.subheader("Correction history")
+        render_form_revision(st,p,cid,path,staff_post)
+        p={**p,"history":[r for r in p["history"] if not r.get("form_revision")]}
+        st.subheader("Document correction history")
         if p["history"]:
-            st.dataframe([{k:v for k,v in r.items() if k!="comparison"} for r in p["history"]],hide_index=True,use_container_width=True)
+            st.dataframe([{k:v for k,v in r.items() if k not in ("comparison","form_revision")} for r in p["history"]],hide_index=True,use_container_width=True)
             render_correction_history(st,p,cid)
             st.caption("Original bytes, review and old vendor snapshot retained in PostgreSQL. No old vendor link is reactivated.")
         else:st.info("No correction requests for this case.")
@@ -56,3 +59,4 @@ def render_correction_panel():
         st.error(error_message(e))
 # PHASE11_1_INTEGRATION
 # PHASE16_INTEGRATION
+# PHASE17_INTEGRATION

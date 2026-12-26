@@ -75,7 +75,7 @@ def snapshot(db, enrollment):
     latest = latest_run(db, cid) if submitted else None
     reviews = db.execute(select(DocumentReview.document_id, DocumentReview.reviewed_at)
                          .where(DocumentReview.case_id == cid)).all() if submitted else []
-    current = bool(latest and sorted(str(d.get("document_id")) for d in latest.report.get("documents", [])) == ids
+    current = bool(latest and sub.updated_at <= latest.created_at and sorted(str(d.get("document_id")) for d in latest.report.get("documents", [])) == ids
                    and latest.report.get("analyzed_documents") == len(ids)
                    and {r.document_id for r in reviews} == set(ids)
                    and not any(r.reviewed_at > latest.created_at for r in reviews))
@@ -223,3 +223,4 @@ def tick(db):
             update_job(db, job_id, "Needs review", f"{code}; inspect the relevant dashboard/log. Not automatically retried.")
 # PHASE11_INTEGRATION
 # PHASE12_INTEGRATION
+# PHASE17_INTEGRATION

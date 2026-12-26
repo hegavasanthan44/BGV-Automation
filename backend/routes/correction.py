@@ -1,5 +1,6 @@
 from backend.utils.discrepancy_policy import document_discrepancy
 from backend.utils.discrepancy_service import history_comparison
+from backend.utils import form_revision_service as fr
 from fastapi import APIRouter, Depends, HTTPException, Request, Header, Form, File, UploadFile
 from pydantic import BaseModel,Field
 from sqlalchemy import select
@@ -23,7 +24,9 @@ router=APIRouter(tags=["Phase 11 document corrections — synthetic test only"])
 class CorrectionRequest(BaseModel):
     synthetic_only:bool=False
     human_reviewed:bool=False
-    document_id:str=Field(max_length=36)
+    document_id:str | None=Field(default=None,max_length=36)
+    form_field:str | None=Field(default=None,max_length=40)
+    form_digest:str | None=Field(default=None,min_length=64,max_length=64)
     fingerprint:str=Field(min_length=64,max_length=64)
     reason:str=Field(min_length=1,max_length=500)
     review_digest:str | None=Field(default=None,min_length=64,max_length=64)
@@ -67,7 +70,8 @@ def status(cid:str,db:Session=Depends(get_db)):
             "expires_at":r.expires_at,"expired":r.expires_at<=now(),
             "email_status":m.status if m else "Not sent",
             "revision_grant":r.prior_snapshot.get("grant_id"),
-            "comparison":history_comparison(r,current_results)})
+            "comparison":None if fr.is_form(r) else history_comparison(r,current_results),
+            "form_revision":fr.history(r) if fr.is_form(r) else None})
     active=any(r["state"]=="Requested" for r in history)
     eligible=(not row.closed_at and not row.revoked and not row.signed_report_id
               and not cl.mail_row(db,row,cl.SIGNED) and not active and current
@@ -77,12 +81,19 @@ def status(cid:str,db:Session=Depends(get_db)):
             "active":active,"closed":bool(row.closed_at),"current":current,
             "can_request":bool(eligible),"automation_ready":cl.eligible(db,row),
             "fingerprint":h.fingerprint if h else None,"test_to":row.test_to,"test_cc":row.test_cc,
-            "documents":documents,"history":history}
+            "documents":documents,"history":history,"form_revision":fr.option_data(db,cid)}
 
 @router.post("/corrections/cases/{cid}/request")
 def request(cid:str,req:CorrectionRequest,http_request:Request,db:Session=Depends(get_db)):
     if not req.synthetic_only or not req.human_reviewed:
         raise HTTPException(400,"Confirm fictional test and human-reviewed correction.")
+    if req.form_field is not None:
+        if req.document_id is not None or not req.form_digest:
+            raise HTTPException(400,"Select exactly one form field revision.")
+        rid=fr.request_form(db,cid,req.form_field,req.fingerprint,req.form_digest,req.reason,http_request.state.staff["username"])
+        return {"request_id":rid,"message":"Form correction authorized; agent will send test email."}
+    if not req.document_id or req.form_digest is not None:
+        raise HTTPException(400,"Select one document.")
     rid=service.request_correction(db,cid,req.document_id,req.fingerprint,req.reason,
                                    http_request.state.staff["username"],review_digest_expected=req.review_digest)
     return {"request_id":rid,"message":"Correction authorized; prior vendor access revoked. Agent will send test email."}
@@ -90,16 +101,27 @@ def request(cid:str,req:CorrectionRequest,http_request:Request,db:Session=Depend
 @router.get("/correction-portal/session")
 def session(authorization:str=Header(default=""),db:Session=Depends(get_db)):
     case,row,r=service.authenticate(db,bearer(authorization))
-    return {"case_id":case.case_id,"document_type":r.document_type,"original_filename":r.original_filename,
+    extra=fr.portal_data(db,case,r) if fr.is_form(r) else {"kind":"document"}
+    return {**extra,"case_id":case.case_id,"document_type":r.document_type,"original_filename":r.original_filename,
             "reason":r.reason,"expires_at":r.expires_at}
 
 @router.post("/correction-portal/replacement",status_code=201)
-def replacement(file:UploadFile=File(...),synthetic_only:bool=Form(False),
+def replacement(file:UploadFile | None=File(None),synthetic_only:bool=Form(False),
+                form_value:str | None=Form(None),
                 authorization:str=Header(default=""),db:Session=Depends(get_db)):
     try:
         if not synthetic_only:raise HTTPException(400,"Confirm fictional test data only.")
         case,row,r=service.authenticate(db,bearer(authorization))
+        if fr.is_form(r):
+            if file is not None or form_value is None:
+                raise HTTPException(400,"Submit only the authorized fictional form value.")
+            fr.submit_form(db,case,row,r,form_value)
+            return {"message":"Form revision received. Private link closed; agent will reanalyse."}
+        if file is None or form_value is not None:
+            raise HTTPException(400,"Submit only a replacement file.")
         new=service.replace_document(db,case,row,r,file.filename,file.file.read(MAX_BYTES+1))
         return {"document_id":new,"message":"Replacement received. This private link is now closed. Agent will reanalyse."}
-    finally:file.file.close()
+    finally:
+        if file is not None:file.file.close()
 # PHASE16_INTEGRATION
+# PHASE17_INTEGRATION
