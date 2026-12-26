@@ -1,0 +1,226 @@
+"""Evidence-bound text comparison for the local fictional BGV prototype.
+
+No identity/authenticity, eligibility, employment, or clearance decisions.
+The document never determines which candidate record or employment slot is used.
+"""
+from datetime import date, datetime
+import re
+import unicodedata
+
+VERSION = "15.0"
+MAX_VALUE = 1000
+# Whole explicitly labelled lines only. No fuzzy guessing or generic address binding.
+ALIASES = {
+    "full_name": ("full name","candidate name","name"),
+    "date_of_birth": ("date of birth","dob","birth date"),
+    "qualification": ("degree","qualification","educational qualification","degree awarded","course"),
+    "institution": ("institution","university","college","university name","institution name"),
+    "graduation_year": ("graduation year","year of graduation","passing year","year of passing"),
+    "employer": ("employer","employer name","company name","previous employer"),
+    "role": ("designation","job title","role","position","previous designation"),
+    "employment_start": ("employment start date","joining date","date of joining","start date","previous employment start date"),
+    "employment_end": ("employment end date","last working date","relieving date","end date","previous employment end date"),
+    "current_address": ("current address","present address"),
+    "permanent_address": ("permanent address",),
+    "address_unspecified": ("address",),
+}
+LABELS = {alias:field for field,aliases in ALIASES.items() for alias in aliases}
+EDUCATION = ("qualification","institution","graduation_year")
+EMPLOYMENT = ("employer","role","employment_start","employment_end")
+EDUCATION_LABELS = {"Graduation Certificate","Post-Graduation Certificate",
+                    "Highest Educational Qualification Certificate","Bachelor's Qualification Certificate"}
+PWC_JOB_LABELS = {"Previous Employment Offer Letter","Experience / Relieving Letter",
+                  "Last 3 Months Payslips","Appointment Letter","Form 16","Bank Statement"}
+SLOT_RE = re.compile(r"Employment ([1-4]) - (Offer Letter|Payslips|Service Letter)$")
+STATUSES = ("Text match","Text differs","Missing in document","No saved reference",
+            "Conflicting document values","Conflicting form values","Unclear format",
+            "Extraction needs review","Category needs review","Ambiguous address")
+
+def plain(value):
+    return " ".join(unicodedata.normalize("NFC",str(value)).casefold().split())
+
+def normalized(field,value):
+    if value is None or isinstance(value,(dict,list,bool)):return None
+    value=str(value).strip()
+    if not value or len(value)>MAX_VALUE or plain(value) in ("n/a","na","unknown","unreadable","not available","not applicable","-"):
+        return None
+    if field in ("date_of_birth","employment_start","employment_end"):
+        if field=="employment_end" and plain(value) in ("present","current","ongoing"):
+            return "present"
+        # Ambiguous numeric dates such as 04/05/2022 are not guessed.
+        m=re.fullmatch(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})",value)
+        if m and int(m[1])<=12 and int(m[2])<=12 and m[1].lstrip("0")!=m[2].lstrip("0"):
+            return None
+        for fmt in ("%Y-%m-%d","%d/%m/%Y","%d-%m-%Y","%d %B %Y","%d %b %Y"):
+            try:
+                parsed=datetime.strptime(value,fmt).date()
+                if parsed.year<1900 or parsed>date.today():return None
+                return parsed.isoformat()
+            except ValueError:pass
+        return None
+    if field=="graduation_year":
+        if not re.fullmatch(r"\d{4}",value) or not 1900<=int(value)<=date.today().year:return None
+        return value
+    # Strict text normalization; no fuzzy-name, address, employer, or degree equivalence.
+    return plain(value)
+
+def line_field(line):
+    """Return a known field and full literal value, or None; never truncate."""
+    m=re.fullmatch(r"\s*([^:=]{1,70})\s*[:=]\s*(.*?)\s*",line)
+    if not m:return None
+    field=LABELS.get(plain(m[1]))
+    value=m[2].strip()
+    if not field or not value or len(value)>MAX_VALUE:return None
+    return field,value
+
+def extract_fields(text):
+    values={}
+    for line in str(text).splitlines():
+        parsed=line_field(line)
+        if parsed:
+            field,value=parsed
+            bucket=values.setdefault(field,[])
+            if value not in bucket and len(bucket)<8:bucket.append(value)
+    return values
+
+def validated_gemini_fields(text, items):
+    """Model must cite the exact full labelled line and exact literal value.
+    It cannot supply form values, status, or guessed/unlabelled values.
+    """
+    lines={line.strip() for line in text.splitlines()}
+    verified={}
+    for item in list(items or [])[:32]:
+        if hasattr(item,"model_dump"):item=item.model_dump()
+        if not isinstance(item,dict):continue
+        field,value,quote=item.get("field"),item.get("value"),item.get("quote")
+        if not all(isinstance(x,str) for x in (field,value,quote)):continue
+        if quote not in lines or line_field(quote)!=(field,value):continue
+        if len(value)<=MAX_VALUE:
+            bucket=verified.setdefault(field,[])
+            if value not in bucket and len(bucket)<8:bucket.append(value)
+    return verified
+
+def catalog_scope(declared, form, actual):
+    structured=form.get("company_data") or {}
+    schema=structured.get("schema_id")
+    profile="Adobe" if schema=="adobe-v1" else "Dell" if schema=="dell-v1" else "PwC / legacy"
+    expected={"full_name":[form.get("full_name")],"date_of_birth":[form.get("date_of_birth")],
+              "current_address":[form.get("current_address")]}
+    if schema=="dell-v1":expected["permanent_address"]=[structured.get("permanent_address")]
+    edu=structured.get("education") or {}
+    # Legacy education text only supports explicitly labelled fields.
+    legacy=extract_fields(str(form.get("education_details") or "").replace(";","\n"))
+    for field in EDUCATION:
+        expected[field]=[edu.get(field)] if schema in ("adobe-v1","dell-v1") else legacy.get(field,[])
+    if declared in ("Aadhaar Card","Passport"):
+        scope=["full_name","date_of_birth"]
+        # Only typed addresses are comparable; generic addresses are ambiguous.
+        scope += [field for field in ("current_address","permanent_address","address_unspecified") if actual.get(field)]
+    elif declared=="PAN Card":scope=["full_name","date_of_birth"]
+    elif declared in EDUCATION_LABELS:
+        scope=["full_name",*EDUCATION]
+        if declared=="Post-Graduation Certificate" and profile=="PwC / legacy":
+            # Graduation and post-graduation are distinct; no unsafe generic binding.
+            for field in EDUCATION:expected[field]=[]
+    elif (slot:=SLOT_RE.fullmatch(declared)) and schema=="adobe-v1":
+        idx=int(slot[1])-1
+        jobs=structured.get("jobs") or []
+        job=jobs[idx] if idx<len(jobs) else {}
+        expected.update(employer=[job.get("employer")],role=[job.get("role")],
+                        employment_start=[job.get("start")],
+                        employment_end=[job.get("end") or ("Present" if job.get("start") else None)])
+        scope=["full_name","employer","role"]
+        if slot[2] in ("Offer Letter","Service Letter"):scope.append("employment_start")
+        if slot[2]=="Service Letter" or actual.get("employment_end"):scope.append("employment_end")
+    elif declared in PWC_JOB_LABELS and profile=="PwC / legacy":
+        scope=["full_name"]
+        # Only an explicitly declared *previous* employer is compared on unambiguous previous job labels.
+        if declared in ("Previous Employment Offer Letter","Experience / Relieving Letter"):
+            previous={}
+            for line in str(form.get("employment_details") or "").replace(";","\n").splitlines():
+                if plain(line).startswith("previous "):
+                    parsed=line_field(line)
+                    if parsed and parsed[0] in EMPLOYMENT:
+                        previous.setdefault(parsed[0],[]).append(parsed[1])
+            if previous.get("employer") and all(len(vals)==1 for vals in previous.values()):
+                expected.update(previous)
+            scope.extend(("employer","role","employment_start"))
+            if declared=="Experience / Relieving Letter" or actual.get("employment_end"):scope.append("employment_end")
+    elif declared=="BGV Form":
+        scope=["full_name","date_of_birth","current_address"]
+        if actual.get("permanent_address"):scope.append("permanent_address")
+        if any(actual.get(k) for k in EDUCATION):scope.extend(EDUCATION)
+    else:
+        # COI does not assert identity from arbitrary screenshot text; other known
+        # document categories can only report explicit name observations.
+        scope=[] if declared=="COI Screenshot" else ["full_name"]
+    return profile,list(dict.fromkeys(scope)),expected
+
+def collect_values(field, values):
+    raw=[str(v).strip() for v in values if v is not None and str(v).strip()]
+    distinct={}
+    invalid=False
+    for value in raw:
+        key=normalized(field,value)
+        if key is None:
+            invalid=True
+            distinct.setdefault(("invalid",plain(value)),value)
+        else:distinct.setdefault(("valid",key),value)
+    return list(distinct.values()),invalid
+
+def assess_field(field, observed, expected, quality_bad, category_bad, confirmed):
+    doc,doc_invalid=collect_values(field,observed)
+    ref,ref_invalid=collect_values(field,expected)
+    if category_bad:status="Category needs review";reason="Resolve the document category before comparing fields."
+    elif quality_bad:status="Extraction needs review";reason="Partial, unclear or unavailable extraction may omit or distort text."
+    elif field=="address_unspecified":status="Ambiguous address";reason="Document does not identify the address as current or permanent."
+    elif len(doc)>1:status="Conflicting document values";reason="Multiple distinct labelled values; inspect source."
+    elif len(ref)>1:status="Conflicting form values";reason="Multiple distinct saved reference values; inspect form."
+    elif not ref:status="No saved reference";reason="No applicable unambiguous saved form value."
+    elif not doc:status="Missing in document";reason="No explicit labelled value extracted; this is not proof of an absent document field."
+    elif doc_invalid or ref_invalid:status="Unclear format";reason="Unsupported, ambiguous or unreadable value format."
+    else:
+        same=normalized(field,doc[0])==normalized(field,ref[0])
+        status="Text match" if same else "Text differs"
+        reason="Conservative normalization; human review required."
+    legacy="Same text value" if status=="Text match" else "Value differs" if status=="Text differs" else "Not comparable"
+    return {"field":field,"form_value":" | ".join(ref),"document_value":" | ".join(doc),
+            "observation":legacy,"status":status,"reason":reason,
+            "evidence_source":"Local label + Gemini cited same value" if len(doc)==1 and doc[0] in confirmed else "Local labelled text" if doc else "None"}
+
+def compare_review(result,extracted,form):
+    """Apply to newly analyzed records only. Keep legacy observation keys compatible."""
+    actual=extract_fields(extracted.text)
+    model={}  # empty unless existing guarded call supplied evidence
+    raw_model=result.pop("_phase15_gemini_evidence",{})
+    if isinstance(raw_model,dict):
+        model={k:[v for v in vals if v in actual.get(k,[])]
+               for k,vals in raw_model.items() if isinstance(vals,list)}
+    profile,scope,expected=catalog_scope(result["declared_type"],form,actual)
+    quality=extracted.quality
+    quality_bad=not extracted.text or quality.get("partial",True) or quality.get("observation","").startswith(("OCR caution","No readable"))
+    category_bad=result.get("type_observation")!="Same label"
+    rows=[assess_field(f,actual.get(f,[]),expected.get(f,[]),quality_bad,category_bad,model.get(f,[])) for f in scope]
+    result["comparisons"]=rows
+    result["field_comparison_version"]=VERSION
+    result["field_comparison_profile"]=profile
+    result["field_status_counts"]=count_status(rows)
+    result["notes"]=list(dict.fromkeys([*result.get("notes",[]),
+        "Field comparison is limited to literal text in the applicable document category; human inspection is required."]))
+    return result
+
+def count_status(rows):
+    return {status:sum(row.get("status")==status for row in rows) for status in STATUSES}
+
+def field_report_summary(documents):
+    """No values in workflow report; details remain in authorized review records."""
+    counts={status:0 for status in STATUSES}
+    known=0
+    for doc in documents:
+        values=doc.get("field_status_counts")
+        if not isinstance(values,dict):continue
+        known+=1
+        for k in counts:counts[k]+=values.get(k,0)
+    if not known:return {}
+    return {"field_comparison_summary":{"documents_with_phase15":known,
+        "documents_without_phase15":len(documents)-known,"counts":counts}}

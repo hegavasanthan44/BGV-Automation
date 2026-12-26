@@ -1,4 +1,5 @@
 """Add the case-level LangGraph controls to the existing recruiter review screen."""
+from field_panel import render_field_report
 from ocr_panel import render_workflow_ocr
 from staff_auth import staff_request
 import requests
@@ -55,6 +56,7 @@ def render_workflow_panel(case_id, docs):
         st.markdown("**Latest workflow report**")
         st.caption("Saved at " + str(latest["created_at"]) + " · Run ID: " + latest["run_id"])
         r = latest["report"]
+        render_field_report(st,r)
         render_workflow_ocr(st, r)
         metrics = st.columns(4)
         metrics[0].metric("Documents analyzed", f"{r['analyzed_documents']}/{r['total_documents']}")
@@ -94,3 +96,4 @@ def render_workflow_panel(case_id, docs):
 # PHASE11_INTEGRATION
 # PHASE11_1_INTEGRATION
 # PHASE14_INTEGRATION
+# PHASE15_INTEGRATION

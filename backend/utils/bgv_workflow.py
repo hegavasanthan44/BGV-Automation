@@ -1,4 +1,5 @@
 """LangGraph document-review workflow. No employment/verification decisions."""
+from backend.utils.field_comparison import field_report_summary
 from backend.utils.advanced_ocr import evidence_summary
 from typing_extensions import TypedDict
 from langgraph.graph import StateGraph, START, END
@@ -39,6 +40,9 @@ def compact_observation(doc, result, source, gemini_requested=False):
         "not_comparable": unavailable,
         "needs_inspection": needs_inspection,
         "notes": notes,
+        **({"field_comparison_version": result["field_comparison_version"],
+            "field_status_counts": result["field_status_counts"]}
+           if result.get("field_comparison_version") else {}),
         **({"extraction_quality": evidence_summary(result["extraction_quality"]),
             "extraction_method": result.get("extraction_method", "Unknown")}
            if result.get("extraction_quality") else {})
@@ -59,6 +63,7 @@ def summarize(state):
         "missing_mandatory": state.get("missing", []),
         "conditional_for_human_review": state.get("conditional", []),
         "documents": rows,
+        **field_report_summary(rows),
         "next_action": "Human review of missing document categories" if state.get("missing")
                        else "Human review of document observations before vendor handoff",
         "official_decision": "Not made",
@@ -108,3 +113,4 @@ def build_workflow(load_inventory, process_document):
     return graph.compile()
 # PHASE11_1_INTEGRATION
 # PHASE14_INTEGRATION
+# PHASE15_INTEGRATION

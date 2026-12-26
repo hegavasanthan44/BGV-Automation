@@ -1,5 +1,7 @@
 """Display local extraction diagnostics; no raw document content exposed."""
+from field_panel import render_field_comparison
 def render_document_ocr(st, result):
+    render_field_comparison(st,result)
     q = result.get("extraction_quality")
     if not q:
         st.caption("Historical extraction: no Phase 14 quality record. Reanalyze only an eligible, unapproved fictional case if needed.")
@@ -32,7 +34,7 @@ def render_document_ocr(st, result):
                            "Observation":item["observation"]}
                            for item in result["field_observations"]],
                            hide_index=True,use_container_width=True)
-            st.caption("Degree and institution extraction is observation only; detailed field comparisons are a later phase.")
+            st.caption("Literal OCR observations; see the Phase 15 panel for applicable text comparisons.")
     st.caption("Confidence estimates OCR character/word recognition only. It is not a probability of identity, authenticity, correct document details or passing BGV.")
 
 def render_workflow_ocr(st, report):
@@ -52,3 +54,4 @@ def render_workflow_ocr(st, report):
         with st.expander("OCR and extraction quality by document",expanded=True):
             st.dataframe(rows,hide_index=True,use_container_width=True)
             st.caption("OCR metrics are text recognition estimates, not BGV pass scores. All results require human inspection.")
+# PHASE15_INTEGRATION

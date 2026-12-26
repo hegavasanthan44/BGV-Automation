@@ -1,4 +1,5 @@
 """Local-only, user-triggered LangGraph workflow API for fictional cases."""
+from backend.utils.field_comparison import compare_review
 from backend.utils.advanced_ocr import extract_document, add_diagnostics
 from backend.utils.company_policy_service import require_collection_ready
 from datetime import datetime, timezone
@@ -82,6 +83,7 @@ def run_case(case_id: str, request: WorkflowRequest, db: Session = Depends(get_d
         result = analyze_document(text, method, notes, doc.document_type,
                     allowed_documents(checklist), form.form_data, use_gemini=use_gemini)
         result = add_diagnostics(result, extracted)
+        result = compare_review(result, extracted, form.form_data)
         if row is None:
             row = DocumentReview(document_id=doc.document_id, case_id=case_id)
             db.add(row)
@@ -115,3 +117,4 @@ def run_case(case_id: str, request: WorkflowRequest, db: Session = Depends(get_d
 # PHASE11_1_INTEGRATION
 # PHASE12_INTEGRATION
 # PHASE14_INTEGRATION
+# PHASE15_INTEGRATION

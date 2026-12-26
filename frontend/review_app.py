@@ -207,10 +207,11 @@ try:
 
     with detail_col:
         st.subheader("Document observations")
-        render_document_ocr(st, result)
         doc = targets[selected]
         result = doc["result"]
+
         if result:
+            render_document_ocr(st, result)
             label, style = queue_status(result)
             values = [
                 ("Declared category", result.get("declared_type")),

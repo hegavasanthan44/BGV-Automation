@@ -1,3 +1,4 @@
+from backend.utils.field_comparison import compare_review
 from backend.utils.advanced_ocr import extract_document, add_diagnostics
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
@@ -53,6 +54,7 @@ def run_review(case_id: str, document_id: str, request: ReviewRequest, db: Sessi
     result = analyze_document(text, method, notes, doc.document_type, allowed_documents(case.document_checklist),
                               form.form_data, use_gemini=request.use_gemini)
     result = add_diagnostics(result, extracted)
+    result = compare_review(result, extracted, form.form_data)
     row = db.get(DocumentReview, document_id)
     if not row:
         row = DocumentReview(document_id=document_id, case_id=case_id)
@@ -63,3 +65,4 @@ def run_review(case_id: str, document_id: str, request: ReviewRequest, db: Sessi
     return result
 # PHASE10_INTEGRATION
 # PHASE14_INTEGRATION
+# PHASE15_INTEGRATION

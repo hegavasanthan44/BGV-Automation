@@ -28,7 +28,9 @@ def make_items(manifest, report):
                           "label_differs":bool(obs.get("label_differs")),
                           "differing_fields":obs.get("differing_fields",[]),
                           "not_comparable":obs.get("not_comparable",[]),
-                          "needs_inspection":bool(obs.get("needs_inspection"))},
+                          "needs_inspection":bool(obs.get("needs_inspection")),
+                          **({"field_status_counts":obs["field_status_counts"]}
+                             if "field_status_counts" in obs else {})},
                       "state":"Pending","comment":""})
     for name in manifest["checks"]:
         items.append({"id":"check:"+name,"kind":"Verification check","label":name,
@@ -51,3 +53,4 @@ def updated_items(items, item_id, state, comment):
     if len(comment)>500 or (state!="Pending" and not comment):
         raise ValueError("Enter a fictional vendor comment for every non-pending status (up to 500 characters).")
     return [{**i,"state":state,"comment":comment} if i["id"]==item_id else i for i in items]
+# PHASE15_INTEGRATION
