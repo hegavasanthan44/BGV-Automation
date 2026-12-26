@@ -15,6 +15,7 @@ from backend.models.vendor_handoff import VendorHandoff
 from backend.utils.agent_policy import managed_token
 from backend.utils.agent_service import SECRET, get_control, configured_recipient, link_for, email_ready
 from backend.utils.candidate_security import token_digest
+from backend.utils import role_email_service as roles
 from backend.utils.gmail_service import sending_enabled, token_path
 
 router = APIRouter(prefix="/agent", tags=["Autonomous agent - fictional test only"])
@@ -22,6 +23,8 @@ router = APIRouter(prefix="/agent", tags=["Autonomous agent - fictional test onl
 class EnrollmentRequest(BaseModel):
     synthetic_only: bool = False
     auto_email: bool = False
+    role_routing: bool = False
+    role_inboxes: dict[str,str] | None = None
     confirm_test_inbox: bool = False
     auto_gemini: bool = False
     confirm_replace_link: bool = False
@@ -43,7 +46,7 @@ def status(db: Session = Depends(get_db)):
               "enrollments": [{"case_id":e.case_id,"enabled":e.enabled,"email_allowed":e.email_allowed,
                   "gemini_allowed":e.gemini_allowed,"reminder_minutes":e.reminder_minutes,
                   "approved_recipient":e.approved_recipient,"managed_link":bool(e.link_nonce),
-                  "email_ready":email_ready(e), "link_state":("Valid" if link_for(db,e) else "Missing / expired / replaced")
+                  "routing":roles.safe_status(db,e.case_id), "email_ready":email_ready(e,db), "link_state":("Valid" if link_for(db,e) else "Missing / expired / replaced")
                   if e.link_nonce else "Not managed"} for e in rows]}
     db.commit()
     return result
@@ -72,8 +75,13 @@ def enroll(cid: str, req: EnrollmentRequest, db: Session = Depends(get_db)):
         raise HTTPException(409, "Case already handed off. Choose an active fictional case.")
     sub = db.get(CandidateSubmission, cid)
     recipient = nonce = None
+    if req.role_routing and (not req.auto_email or not req.confirm_test_inbox or not req.role_inboxes):
+        raise HTTPException(400,"Confirm all three owned test role inboxes and automatic email.")
     if req.auto_email:
-        recipient = configured_recipient()
+        if req.role_routing:
+            try:recipient=roles.bind(db,case,req.role_inboxes)
+            except ValueError as exc:raise HTTPException(409,str(exc)) from None
+        else:recipient = configured_recipient()
         if not req.confirm_test_inbox or not recipient or not sending_enabled() or not token_path().is_file():
             raise HTTPException(400, "An owned test inbox, Gmail sending enabled and local OAuth token are required.")
         if not (sub and sub.submitted_at):
@@ -123,3 +131,4 @@ def jobs(case_id: str | None = None, db: Session = Depends(get_db)):
                     "attempts":r.attempts,"detail":r.detail,"due_at":r.due_at,
                     "created_at":r.created_at,"updated_at":r.updated_at} for r in rows]}
 # PHASE12_INTEGRATION
+# PHASE18_INTEGRATION

@@ -31,11 +31,15 @@ def render_closure_panel():
         st.button("Refresh latest state",key="p10_refresh")
         p=api(path)
         conf=p["config"]
+        if p.get("routing",{}).get("mode")=="role_test":
+            st.caption("Role-based test routing: vendor To, recruiter CC. Candidate messages go separately to the candidate test inbox.")
+        elif p.get("routing",{}).get("mode")=="role_test_blocked":
+            st.error("Role routing blocked. Check the owned test allowlist; no fallback recipient.")
         if not p["enabled"]:
             st.write("Case handoff:",p["handoff_stage"] or "Not prepared")
             st.write("Test To:",conf["test_to"] or "Not configured")
             st.write("Test CC:",conf["test_cc"] or "Not configured")
-            st.caption("Configure before enrolling a new case. Existing manual handoffs and email history remain unchanged.")
+            st.caption("For role routing, enroll the untouched case FIRST; then enable Vendor Closure. Legacy test cases retain their old routing.")
             ok=st.checkbox("This is a fictional case; both displayed inboxes belong to me.",key="p10_enable_"+cid)
             if st.button("Enable Phase 10 for this case",disabled=not ok or not conf["test_to"] or not conf["test_cc"],key="p10_enable_btn"):
                 action(path+"/enable",{"synthetic_only":True,"owns_both_inboxes":True,"test_to":conf["test_to"],"test_cc":conf["test_cc"]})
@@ -129,3 +133,4 @@ def render_closure_panel():
 # PHASE11_1_INTEGRATION
 # PHASE12_INTEGRATION
 # PHASE13_INTEGRATION
+# PHASE18_INTEGRATION

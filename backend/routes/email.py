@@ -20,6 +20,7 @@ from backend.utils.email_content import compose, extract_local_token, email_key,
 from backend.utils.gmail_service import test_recipient, sending_enabled, token_path, get_service, deliver
 
 from backend.utils.closure_cc import cc_for_case, record_cc
+from backend.utils import role_email_service as roles
 
 router = APIRouter(prefix="/email", tags=["Email communication - test only"])
 
@@ -50,7 +51,11 @@ def prepare(db, case_id, request):
     digest = ""
     review = None
     try:
-        recipient = test_recipient()
+        role_route=roles.authorized_route(db,case_id,request.event)
+        recipient = role_route[0] if role_route else test_recipient()
+        if role_route and request.event=="review_notice":
+            from backend.routes.vendor import current_manifest
+            current_manifest(db,case) # do not notify stale pre-correction review
         if request.event in ("invitation", "missing_reminder"):
             if form and form.submitted_at:
                 raise ValueError("This candidate already finalized the submission.")
@@ -73,7 +78,7 @@ def prepare(db, case_id, request):
         key = email_key(case_id, request.event, recipient, digest, missing, review)
     except ValueError as error:
         raise HTTPException(400, str(error))
-    cc = cc_for_case(db, case_id, request.event)
+    cc = role_route[1] if role_route else cc_for_case(db, case_id, request.event)
     return {"recipient": recipient, "cc": cc, "subject": subject, "body": body,
             "fingerprint": preview_key(recipient, subject, body, cc),
             "dedupe_key": key}
@@ -100,7 +105,9 @@ def logs(case_id: str, db: Session = Depends(get_db)):
         raise HTTPException(404, "Case not found.")
     rows = db.scalars(select(EmailLog).where(EmailLog.case_id == case_id)
                        .order_by(EmailLog.created_at.desc()).limit(30)).all()
-    return {"logs": [{"email_id": r.email_id, "event": r.event, "recipient": r.recipient,
+    from backend.models.closure import ClosureEmailCC
+    cc_by_id={x.email_id:x.cc for x in db.scalars(select(ClosureEmailCC).where(ClosureEmailCC.email_id.in_([r.email_id for r in rows])))}
+    return {"logs": [{"email_id": r.email_id, "event": r.event, "recipient": r.recipient,"cc":cc_by_id.get(r.email_id),
                       "subject": r.subject, "status": r.status,
                       "gmail_message_id": r.gmail_message_id, "created_at": r.created_at,
                       "updated_at": r.updated_at} for r in rows]}
@@ -120,6 +127,10 @@ def send(case_id: str, request: SendRequest, db: Session = Depends(get_db)):
         raise HTTPException(409, "Preview changed; create and review a new preview.")
     if db.scalar(select(EmailLog.email_id).where(EmailLog.dedupe_key == p["dedupe_key"])):
         raise HTTPException(409, "This communication already has a send record. Check logs; do not retry blindly.")
+    if db.get(roles.RoleEmailRoute,case_id) and db.scalar(select(EmailLog.email_id).where(
+            EmailLog.case_id==case_id,EmailLog.event==request.event,
+            EmailLog.status.in_(["Reserved","Uncertain - inspect Sent"])).limit(1)):
+        raise HTTPException(409,"Inspect the previous uncertain or reserved send before further messages of this type.")
     # Prepare authorization and MIME before reserving a send; neither operation sends mail.
     try:
         service = get_service()
@@ -142,6 +153,18 @@ def send(case_id: str, request: SendRequest, db: Session = Depends(get_db)):
     except SQLAlchemyError:
         db.rollback()
         raise HTTPException(500, "Unable to reserve email. No send attempted.")
+    # Recheck a role-bound preview after durable reservation, under the case lock.
+    if db.get(roles.RoleEmailRoute,case_id):
+        try:
+            db.scalar(select(VerificationCase).where(VerificationCase.case_id==case_id).with_for_update())
+            current=prepare(db,case_id,request)
+            valid=(current["fingerprint"]==p["fingerprint"] and current["dedupe_key"]==p["dedupe_key"]
+                   and sending_enabled())
+        except Exception:
+            db.rollback();valid=False
+        if not valid:
+            row=db.get(EmailLog,email_id);row.status="Cancelled";row.updated_at=now();db.commit()
+            raise HTTPException(409,"Role routing or current case changed. No send attempted.")
     try:
         message_id = deliver(service, raw)
     except Exception:
@@ -164,3 +187,4 @@ def send(case_id: str, request: SendRequest, db: Session = Depends(get_db)):
     return {"email_id": email_id, "status": "Sent", "gmail_message_id": message_id, "recipient": p["recipient"]}
 # PHASE10_INTEGRATION
 # PHASE12_INTEGRATION
+# PHASE18_INTEGRATION

@@ -10,6 +10,7 @@ from backend.models.agent import AgentJob, now
 from backend.utils.agent_service import tick, get_control
 from backend.utils.closure_service import closure_tick
 from backend.utils.correction_service import correction_tick
+from backend.utils.completion_notice import completion_tick
 
 # PostgreSQL session-level lock. All worker instances use this same lock.
 LOCK = 7315900716
@@ -39,6 +40,7 @@ def main():
                         tick(db)
                         closure_tick(db)
                         correction_tick(db)
+                        completion_tick(db)
                     except Exception as exc:
                         db.rollback()
                         print("Agent tick failed:", type(exc).__name__, "(check backend/database configuration)")
@@ -53,3 +55,4 @@ if __name__ == "__main__":
     main()
 # PHASE10_INTEGRATION
 # PHASE11_INTEGRATION
+# PHASE18_INTEGRATION

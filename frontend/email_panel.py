@@ -16,7 +16,7 @@ def api(method, path, **kwargs):
 
 def render_email_panel():
     st.header("Email Communication")
-    st.warning("Test mode only. Messages go only to approved owned test inboxes. Phase 10 cases may include an approved test CC. Never uses actual case addresses.")
+    st.warning("Test mode only. Legacy cases use the original test inbox. Role-enrolled cases use the immutable owned test role addresses.")
     try:
         config = api("GET", "/email/config")
         c1, c2, c3 = st.columns(3)
@@ -73,7 +73,7 @@ def render_email_panel():
             st.text(p["body"])
             if p.get("duplicate_status"):
                 st.warning("Duplicate prevented: existing record status is " + p["duplicate_status"])
-            confirm = st.checkbox("Send exactly this preview once to my configured test inbox.",
+            confirm = st.checkbox("Send exactly this preview once to the displayed owned test recipients.",
                                   key="email_send_" + p["fingerprint"])
             if st.button("Send test email via Gmail", type="primary",
                          disabled=not (fictional and confirm and config["sending_enabled"] and config["token_file_exists"] and not p.get("duplicate_status"))):
@@ -92,10 +92,11 @@ def render_email_panel():
         st.subheader("Communication log")
         rows = api("GET", f"/email/cases/{cid}/logs")["logs"]
         if rows:
-            st.dataframe(pd.DataFrame(rows)[["event", "recipient", "status", "gmail_message_id", "created_at"]],
+            st.dataframe(pd.DataFrame(rows)[["event", "recipient", "cc", "status", "gmail_message_id", "created_at"]],
                          hide_index=True, use_container_width=True)
         else:
             st.info("No send records yet. A preview does not send or create a send record.")
     except requests.RequestException as error:
         st.error(error_message(error))
 # PHASE10_INTEGRATION
+# PHASE18_INTEGRATION

@@ -1,6 +1,7 @@
 from backend.utils.discrepancy_policy import document_discrepancy
 from backend.utils.discrepancy_service import history_comparison
 from backend.utils import form_revision_service as fr
+from backend.utils import role_email_service as roles
 from fastapi import APIRouter, Depends, HTTPException, Request, Header, Form, File, UploadFile
 from pydantic import BaseModel,Field
 from sqlalchemy import select
@@ -77,10 +78,11 @@ def status(cid:str,db:Session=Depends(get_db)):
               and not cl.mail_row(db,row,cl.SIGNED) and not active and current
               and bool(h and (h.stage in ("Prepared","Approved") or (row.grant_id and h.stage=="Handoff recorded")))
               and cl.eligible(db,row))
+    to,cc=roles.display_correction_inboxes(db,row)
     return {"enabled":True,"case_id":cid,"case_status":case.overall_status,
             "active":active,"closed":bool(row.closed_at),"current":current,
             "can_request":bool(eligible),"automation_ready":cl.eligible(db,row),
-            "fingerprint":h.fingerprint if h else None,"test_to":row.test_to,"test_cc":row.test_cc,
+            "fingerprint":h.fingerprint if h else None,"test_to":to,"test_cc":cc,
             "documents":documents,"history":history,"form_revision":fr.option_data(db,cid)}
 
 @router.post("/corrections/cases/{cid}/request")
@@ -125,3 +127,4 @@ def replacement(file:UploadFile | None=File(None),synthetic_only:bool=Form(False
         if file is not None:file.file.close()
 # PHASE16_INTEGRATION
 # PHASE17_INTEGRATION
+# PHASE18_INTEGRATION

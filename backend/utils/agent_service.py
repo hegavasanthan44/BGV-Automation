@@ -19,6 +19,8 @@ from backend.utils.candidate_security import token_digest, missing_documents
 from backend.utils.email_content import email_key
 from backend.utils.gmail_service import test_recipient, sending_enabled, token_path
 from backend.utils.agent_policy import plan, stable_key, managed_token, can_retry
+from backend.utils import role_email_service as roles
+from backend.models.role_email import RoleEmailRoute
 
 SECRET = Path(__file__).resolve().parents[2] / "secrets" / "agent_link.key"
 
@@ -32,7 +34,9 @@ def configured_recipient():
     except ValueError:
         return None
 
-def email_ready(enrollment):
+def email_ready(enrollment,db=None):
+    if db is not None and db.get(RoleEmailRoute,enrollment.case_id):
+        return roles.role_ready(db,enrollment)
     return (enrollment.email_allowed and sending_enabled() and token_path().is_file()
             and enrollment.approved_recipient == configured_recipient()
             and bool(enrollment.approved_recipient))
@@ -82,7 +86,7 @@ def snapshot(db, enrollment):
     handoff = db.get(VendorHandoff, cid)
     handed = bool(handoff and handoff.stage in ("Handoff recorded", "Response received"))
     vendor_current = bool(current and handoff and handoff.manifest.get("workflow_run_id") == latest.run_id)
-    allowed = email_ready(enrollment)
+    allowed = email_ready(enrollment,db)
     link = link_for(db, enrollment) if not submitted and allowed else None
     recipient = enrollment.approved_recipient
     invite_key = reminder_key = review_key = sent_at = last_reminder = None
@@ -97,7 +101,7 @@ def snapshot(db, enrollment):
             EmailLog.event == "missing_reminder", EmailLog.recipient == recipient, EmailLog.status == "Sent")
             .order_by(EmailLog.created_at.desc()).limit(1))
     if current and allowed:
-        review_key = email_key(cid, "review_notice", recipient, review=latest.report)
+        review_key = email_key(cid, "review_notice", roles.expected_recipient(db,enrollment,"review_notice"), review=latest.report)
     state = {"enabled": enrollment.enabled, "handed_off": handed, "submitted": submitted,
              "current_run": latest.run_id if current else None,
              "workflow_context": [str(sub.submitted_at) if submitted else "", ids,
@@ -167,11 +171,11 @@ def execute(db, job):
         return "Succeeded", "Vendor draft prepared; awaiting human approval."
     if action in ("invitation", "missing_reminder", "review_notice"):
         # Reuse Phase 5's existing recipient restrictions, reservation and duplicate protection.
-        if not email_ready(e):
+        if not email_ready(e,db):
             return "Skipped", "Automated test email not authorized or disabled."
         req = email.EmailRequest(event=action, synthetic_only=True, candidate_link=link or "")
         p = email.prepare(db, cid, req)
-        if p["recipient"] != e.approved_recipient:
+        if p["recipient"] != roles.expected_recipient(db,e,action):
             return "Skipped", "Configured recipient changed; no send."
         existing = db.scalar(select(EmailLog).where(EmailLog.dedupe_key == p["dedupe_key"]))
         if existing:
@@ -224,3 +228,4 @@ def tick(db):
 # PHASE11_INTEGRATION
 # PHASE12_INTEGRATION
 # PHASE17_INTEGRATION
+# PHASE18_INTEGRATION

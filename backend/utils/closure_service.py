@@ -13,6 +13,7 @@ from backend.models.email_log import EmailLog
 from backend.models.workflow_run import WorkflowRun
 from backend.routes import vendor
 from backend.utils.closure_cc import configured_inboxes, record_cc
+from backend.utils import role_email_service as roles
 from backend.utils.closure_policy import vendor_token, digest_token, make_items, all_passed
 from backend.utils.agent_policy import stable_key
 from backend.utils.email_content import build_raw_email
@@ -93,10 +94,10 @@ def new_grant(db,case,row,expected):
     if handoff.stage not in ("Prepared","Approved"):
         raise HTTPException(409,"Use a newly prepared case without a recorded manual handoff.")
     enrollment=db.get(AgentEnrollment,case.case_id)
-    if not enrollment or not enrollment.enabled or not enrollment.email_allowed or enrollment.approved_recipient!=row.test_to:
+    if not enrollment or not enrollment.enabled or not enrollment.email_allowed:
         raise HTTPException(409,"Enroll this case with automatic test emails first.")
     try:
-        if configured_inboxes()!=(row.test_to,row.test_cc) or not sending_enabled() or not token_path().is_file():
+        if not roles.enrollment_matches(db,enrollment,row) or roles.vendor_inboxes(db,row.case_id)!=(row.test_to,row.test_cc) or not sending_enabled() or not token_path().is_file():
             raise ValueError("Check the approved inboxes, Gmail enable flag and OAuth token.")
         grant=str(uuid4())
         token=vendor_token(SECRET.read_bytes(),case.case_id,grant)
@@ -129,8 +130,8 @@ def eligible(db,row):
     enrollment=db.get(AgentEnrollment,row.case_id)
     try:
         return bool(control and control.enabled and enrollment and enrollment.enabled and enrollment.email_allowed
-            and enrollment.approved_recipient==row.test_to and sending_enabled() and token_path().is_file()
-            and configured_inboxes()==(row.test_to,row.test_cc))
+            and roles.enrollment_matches(db,enrollment,row) and sending_enabled() and token_path().is_file()
+            and roles.vendor_inboxes(db,row.case_id)==(row.test_to,row.test_cc))
     except ValueError:
         return False
 
@@ -154,6 +155,9 @@ def send_one(db,cid):
         db.rollback();return
     handoff=fresh(db,case,row)
     if (action==INVITE and handoff.stage!="Approved") or (action==SIGNED and handoff.stage!="Handoff recorded"):
+        db.rollback();return
+    if db.get(roles.RoleEmailRoute,cid) and db.scalar(select(EmailLog.email_id).where(
+            EmailLog.case_id==cid,EmailLog.event==action,EmailLog.status.in_(["Reserved","Uncertain - inspect Sent"])).limit(1)):
         db.rollback();return
     # Prepare MIME and OAuth before persisting external intent. No send has occurred.
     subject,body=message(row,action)
@@ -230,3 +234,4 @@ def closure_tick(db):
 # PHASE11_INTEGRATION
 # PHASE12_INTEGRATION
 # PHASE17_INTEGRATION
+# PHASE18_INTEGRATION

@@ -17,6 +17,7 @@ from backend.utils.closure_service import (lock_case,row_for,fresh,new_grant,acc
     accepted,mail_row,eligible,INVITE,SIGNED)
 from backend.utils.closure_policy import all_passed,updated_items
 from backend.utils.closure_cc import configured_inboxes
+from backend.utils import role_email_service as roles
 from backend.utils.correction_guard import active_correction
 from backend.utils.security_policy import bearer
 from backend.utils.vendor_handoff import package, validate_report,safe_name,MAX_REPORT_BYTES
@@ -46,8 +47,8 @@ def confirm(value):
     if not value:
         raise HTTPException(400,"Explicit fictional test confirmation required.")
 
-def config():
-    try: to,cc=configured_inboxes()
+def config(db,cid):
+    try: to,cc=roles.vendor_inboxes(db,cid)
     except ValueError: to,cc=None,None
     return {"test_to":to,"test_cc":cc,"gmail_enabled":sending_enabled(),"oauth_found":token_path().is_file()}
 
@@ -71,7 +72,7 @@ def status(cid:str,db:Session=Depends(get_db)):
     if h:
         try:vendor.fresh(db,case,h,h.fingerprint);package_current=True
         except HTTPException:pass
-    data={"config":config(),"enabled":bool(row),"case_id":cid,"overall_status":case.overall_status,
+    data={"config":config(db,cid),"routing":roles.safe_status(db,cid),"enabled":bool(row),"case_id":cid,"overall_status":case.overall_status,
           "correction_pending":bool(active_correction(db,cid)),"package_current":package_current,
           "handoff_stage":h.stage if h else None,"fingerprint":h.fingerprint if h else None,
           "manifest":h.manifest if h else None}
@@ -99,7 +100,7 @@ def enable(cid:str,req:Enable,db:Session=Depends(get_db)):
     h=db.get(VendorHandoff,cid)
     if h and h.stage in ("Handoff recorded","Response received"):
         raise HTTPException(409,"Existing manual handoff is preserved; create a fresh case for Phase 10.")
-    try: to,cc=configured_inboxes()
+    try: to,cc=roles.vendor_inboxes(db,cid)
     except ValueError as exc:raise HTTPException(409,str(exc))
     if (req.test_to,req.test_cc)!=(to,cc):
         raise HTTPException(409,"Test inbox configuration changed; reload and reconfirm.")
@@ -229,3 +230,4 @@ def close(cid:str,req:Close,request:Request,db:Session=Depends(get_db)):
     return {"message":"BGV completed (fictional test). No employment decision."}
 # PHASE11_INTEGRATION
 # PHASE13_INTEGRATION
+# PHASE18_INTEGRATION

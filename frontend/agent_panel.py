@@ -46,11 +46,18 @@ def render_agent_panel():
             submitted = case.get("candidate_submission",{}).get("submitted")
             synthetic = st.checkbox("I confirm the entire case and all current/future uploads are fictional.",key="agent_synthetic_"+cid)
             auto_email = st.checkbox("Automatically send test invitation/reminder/review emails",key="agent_email_"+cid)
-            inbox = rotate = False
+            inbox = rotate = role_routing = False
+            role_inboxes=None
             if auto_email:
-                st.write("Configured owned test inbox:",state["recipient"] or "Not configured")
+                role_routing=st.checkbox("Route emails by candidate, recruiter and vendor (three owned test inboxes)",key="p18_mode_"+cid)
+                if role_routing:
+                    role_inboxes={role:case.get(role+"_email","") for role in ("candidate","recruiter","vendor")}
+                    st.dataframe([{"Role":k.title(),"Owned test inbox":v} for k,v in role_inboxes.items()],hide_index=True,use_container_width=True)
+                    st.caption("All three must be distinct and listed in BGV_ROLE_TEST_INBOXES. Role routing is only for untouched fictional cases before enabling Vendor Closure.")
+                else:
+                    st.write("Configured owned test inbox:",state["recipient"] or "Not configured")
                 st.caption("Gmail enabled: "+str(state["gmail_enabled"])+" · OAuth token found: "+str(state["gmail_token_found"]))
-                inbox = st.checkbox("This inbox belongs to me; authorize these test messages without further clicks.",key="agent_inbox_"+cid)
+                inbox = st.checkbox("I control all displayed test inboxes and authorize role-specific test messages." if role_routing else "This inbox belongs to me; authorize these test messages without further clicks.",key="agent_inbox_"+cid+str(role_routing))
                 if not submitted:
                     rotate = st.checkbox("This is a new untouched case. Replace its original private link for automatic invitation.",key="agent_rotate_"+cid)
                     st.caption("The old link stops working. Use the new invitation from your own test inbox. No automatic link extension.")
@@ -60,7 +67,7 @@ def render_agent_panel():
             st.caption("One reminder per unchanged missing set. The delay also applies between reminders.")
             if st.button("Enroll fictional case", type="primary", disabled=not synthetic or (auto_email and (not inbox or (not submitted and not rotate)))):
                 api("POST",f"/agent/cases/{cid}/enroll",json={"synthetic_only":synthetic,"auto_email":auto_email,
-                      "confirm_test_inbox":inbox,"auto_gemini":gemini,"confirm_replace_link":rotate,"reminder_minutes":int(rem)})
+                      "confirm_test_inbox":inbox,"role_routing":role_routing,"role_inboxes":role_inboxes,"auto_gemini":gemini,"confirm_replace_link":rotate,"reminder_minutes":int(rem)})
                 st.success("Case enrolled. The worker discovers eligible tasks automatically.")
                 st.rerun()
         else:
@@ -92,3 +99,4 @@ def render_agent_panel():
     except requests.RequestException as exc:
         st.error(error_message(exc))
 # PHASE12_INTEGRATION
+# PHASE18_INTEGRATION

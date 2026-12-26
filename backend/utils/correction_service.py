@@ -17,6 +17,7 @@ from backend.utils import closure_service as cl
 from backend.utils.correction_guard import active_correction
 from backend.utils.correction_policy import correction_token,digest_token,replacement_allowed,may_request
 from backend.utils.closure_cc import record_cc
+from backend.utils import role_email_service as roles
 from backend.utils.agent_policy import stable_key
 from backend.utils.email_content import build_raw_email
 from backend.utils.gmail_service import get_service,deliver
@@ -167,11 +168,14 @@ def send_one(db,rid,cid):
           +"Case: "+cid+("\nPlease inspect and revise the authorized fictional form field.\n" if form_revision else "\nPlease review the requested correction and upload a replacement dummy file.\n")
           +"Private localhost portal: http://127.0.0.1:8505/?token="+token+"\nKeep this link private.")
     service=get_service()
-    raw=build_raw_email(row.test_to,subject,body,cc=row.test_cc)
+    to,cc=roles.correction_inboxes(db,row)
+    if db.get(roles.RoleEmailRoute,cid) and db.scalar(select(EmailLog.email_id).where(EmailLog.case_id==cid,EmailLog.event==EVENT,EmailLog.status.in_(["Reserved","Uncertain - inspect Sent"])).limit(1)):
+        db.rollback();return False
+    raw=build_raw_email(to,subject,body,cc=cc)
     key=mail_key(r)
     eid,jid=str(uuid4()),str(uuid4())
-    db.add(EmailLog(email_id=eid,case_id=cid,event=EVENT,recipient=row.test_to,subject=subject,dedupe_key=key,status="Reserved"))
-    db.flush();record_cc(db,eid,row.test_cc)
+    db.add(EmailLog(email_id=eid,case_id=cid,event=EVENT,recipient=to,subject=subject,dedupe_key=key,status="Reserved"))
+    db.flush();record_cc(db,eid,cc)
     db.add(AgentJob(job_id=jid,case_id=cid,action=EVENT,dedupe_key=key,state="Running",attempts=1,
                     detail="Correction email reserved; no automatic replay."))
     db.commit()
@@ -180,7 +184,7 @@ def send_one(db,rid,cid):
     row=db.get(ClosureCase,cid)
     r=db.get(DocumentCorrection,rid,populate_existing=True)
     m=db.get(EmailLog,eid);j=db.get(AgentJob,jid)
-    if not r or not current_eligible(db,r,row) or mail_key(r)!=key:
+    if not r or not current_eligible(db,r,row) or mail_key(r)!=key or roles.correction_inboxes(db,row)!=(to,cc):
         m.status="Cancelled";m.updated_at=now();j.state="Needs review";j.detail="Authorization changed; no send attempted.";j.updated_at=now();db.commit();return True
     try:mid=deliver(service,raw)
     except Exception:
@@ -206,3 +210,4 @@ def correction_tick(db):
             print("Phase 11 correction task blocked:",type(exc).__name__,"(inspect Document Corrections)")
 # PHASE16_INTEGRATION
 # PHASE17_INTEGRATION
+# PHASE18_INTEGRATION
