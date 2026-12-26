@@ -1,3 +1,5 @@
+from backend.utils.company_collection_service import save_company_data, verify_company_data
+from backend.utils.company_policy_service import case_metadata, require_collection_ready
 from datetime import datetime, timedelta, timezone
 import hashlib
 from uuid import uuid4
@@ -107,6 +109,7 @@ def portal(credentials: HTTPAuthorizationCredentials = Depends(bearer),
         "case_id": case.case_id,
         "candidate_name": case.candidate_name,
         "bgv_type": case.bgv_type,
+        **case_metadata(db, case),
         "document_checklist": case.document_checklist,
         "form_data": form.form_data if form else None,
         **submission_summary(db, case)
@@ -125,10 +128,11 @@ def save_form(form: CandidateForm,
         not form.education_details or not form.employment_details
     ):
         raise HTTPException(400, "For Full BGV, provide education and employment details.")
+    values = save_company_data(db,case,submission,form,documents_for_case(db,case.case_id))
     if submission is None:
         submission = CandidateSubmission(case_id=case.case_id)
         db.add(submission)
-    submission.form_data = form.model_dump(mode="json")
+    submission.form_data = values
     submission.updated_at = now()
     db.commit()
     return {"message": "Candidate form saved."}
@@ -204,9 +208,11 @@ def finalize_submission(
     db: Session = Depends(get_db)
 ):
     case = authenticated_case(db, credentials, lock=True)
+    require_collection_ready(db, case)
     submission = ensure_editable(db, case.case_id)
     if not submission or not submission.form_data.get("consent"):
         raise HTTPException(400, "Save the candidate form first.")
+    verify_company_data(db,case,submission)
     summary = submission_summary(db, case)
     if summary["missing_mandatory"]:
         raise HTTPException(400, "Missing mandatory documents: " +
@@ -217,3 +223,5 @@ def finalize_submission(
     case.overall_status = "Awaiting AI Review"
     db.commit()
     return {"message": "Submission received. Awaiting AI and human review."}
+# PHASE12_INTEGRATION
+# PHASE13_INTEGRATION

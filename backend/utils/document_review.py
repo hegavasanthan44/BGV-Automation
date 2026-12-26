@@ -1,4 +1,6 @@
 """Local document extraction and evidence-based review for fictional test data."""
+from backend.utils.advanced_ocr import extract_document
+from backend.utils.company_collection import classification_catalog, slot_observation, SLOT
 import io
 import os
 import re
@@ -20,71 +22,9 @@ def normalize(value):
     return " ".join(str(value).casefold().split())
 
 def extract_text(content, extension):
-    import fitz
-    from PIL import Image
-    from docx import Document
-    import warnings
-    from PIL.Image import DecompressionBombWarning
-    notes, methods, parts = [], set(), []
-    extension = extension.lower()
-    def ocr(image):
-        try:
-            import pytesseract
-            exe = os.getenv("TESSERACT_CMD")
-            if not exe and os.name == "nt":
-                default = Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe")
-                if default.exists():
-                    exe = str(default)
-            if exe:
-                pytesseract.pytesseract.tesseract_cmd = exe
-            image.thumbnail((2500, 2500))
-            result = pytesseract.image_to_string(image, lang="eng", timeout=20)
-            methods.add("Tesseract OCR")
-            return result
-        except Exception:
-            notes.append("OCR unavailable or unsuccessful; check Tesseract installation.")
-            return ""
-    try:
-        if extension == ".pdf":
-            with fitz.open(stream=content, filetype="pdf") as pdf:
-                if pdf.needs_pass:
-                    return "", "None", ["Encrypted PDF; unable to extract."]
-                if len(pdf) > MAX_PAGES:
-                    notes.append("Only the first 10 PDF pages were processed.")
-                for page in list(pdf.pages(0, min(len(pdf), MAX_PAGES))):
-                    value = page.get_text("text", sort=True).strip()
-                    if value:
-                        methods.add("PDF text")
-                    else:
-                        scale = min(2.0, 2200 / max(page.rect.width, page.rect.height, 1))
-                        pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), colorspace=fitz.csRGB, alpha=False)
-                        value = ocr(Image.frombytes("RGB", (pix.width, pix.height), pix.samples))
-                    parts.append(value)
-        elif extension == ".docx":
-            doc = Document(io.BytesIO(content))
-            parts.extend(p.text for p in doc.paragraphs)
-            for table in doc.tables:
-                for row in table.rows:
-                    parts.append(" | ".join(cell.text for cell in row.cells))
-            methods.add("DOCX text")
-            notes.append("Embedded pictures, headers and complex DOCX content are not inspected.")
-        elif extension in (".jpg", ".jpeg", ".png"):
-            with warnings.catch_warnings():
-                warnings.simplefilter("error", DecompressionBombWarning)
-                with Image.open(io.BytesIO(content)) as image:
-                    if image.width * image.height > 25_000_000:
-                        return "", "None", ["Image exceeds 25 megapixels."]
-                    parts.append(ocr(image.convert("RGB")))
-        else:
-            notes.append("Unsupported extension.")
-    except Exception:
-        notes.append("Document could not be fully parsed.")
-    text = "\n".join(parts).strip()
-    if len(text) > MAX_TEXT:
-        notes.append("Extracted text was truncated to 20,000 characters.")
-    if not text:
-        notes.append("No readable text extracted; review the source manually.")
-    return text[:MAX_TEXT], " + ".join(sorted(methods)) or "None", list(dict.fromkeys(notes))
+    # Preserve the original 3-value API used by earlier phases and tests.
+    extracted = extract_document(content, extension)
+    return extracted.text, extracted.method, extracted.notes
 
 def detect_type(text, allowed):
     # Longest category first; exact normalized label boundaries.
@@ -177,6 +117,9 @@ def gemini_suggestion(text, allowed):
 def analyze_document(text, method, notes, declared, allowed, form, use_gemini=False):
     # Checklist controls uploads; the classification vocabulary includes all known categories.
     catalog = list(dict.fromkeys([*LABELS, *allowed]))
+    structured = (form.get("company_data") or {}).get("schema_id") in ("adobe-v1","dell-v1")
+    if structured:
+        catalog=classification_catalog(catalog)
     detected = catalog_type(text, catalog)
     fields = local_fields(text)
     provider = "Local rules"
@@ -196,6 +139,10 @@ def analyze_document(text, method, notes, declared, allowed, form, use_gemini=Fa
                 fields = {**ai_fields, **fields}
             except Exception:
                 notes = notes + ["Gemini request failed; local results retained. Check private API configuration, model access and quota."]
+    if structured:
+        detected=slot_observation(declared,detected)
+        if SLOT.fullmatch(declared):
+            notes=notes+["Category comparison only; employment association requires manual review."]
     return {
         "provider": provider,
         "category_classifier_version": CATEGORY_CLASSIFIER_VERSION,
@@ -209,3 +156,5 @@ def analyze_document(text, method, notes, declared, allowed, form, use_gemini=Fa
         "review_state": "Human review required"
     }
 # PHASE11_1_INTEGRATION
+# PHASE13_INTEGRATION
+# PHASE14_INTEGRATION

@@ -1,4 +1,6 @@
 """Local fictional vendor handoff; API actions are usable by future orchestration."""
+from backend.utils.company_collection_service import include_company_form
+from backend.utils.company_policy_service import require_collection_ready
 from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, File, Form, UploadFile
 from fastapi.responses import Response
@@ -49,6 +51,7 @@ def case_lock(db, cid, allow_phase11_prepare=False):
     return case
 
 def current_manifest(db, case):
+    require_collection_ready(db, case)
     sub = db.get(CandidateSubmission, case.case_id)
     if not sub or not sub.submitted_at:
         raise HTTPException(409, "Finalize candidate submission first.")
@@ -74,7 +77,8 @@ def current_manifest(db, case):
     except ValueError as exc:
         raise HTTPException(409, str(exc))
     checks = [str(c["check_name"]) for c in case.verification_checklist if c.get("check_name")]
-    return build_manifest(case.case_id, case.bgv_type, case.vendor_name, run.run_id, docs, run.report, checks)
+    manifest=build_manifest(case.case_id, case.bgv_type, case.vendor_name, run.run_id, docs, run.report, checks)
+    return include_company_form(db,case,sub,manifest)
 
 def get_row(db, cid):
     row = db.get(VendorHandoff, cid)
@@ -234,3 +238,5 @@ def report_download(cid: str, rid: str, req: Confirm, db: Session = Depends(get_
         "Cache-Control": "no-store"})
 # PHASE10_INTEGRATION
 # PHASE11_INTEGRATION
+# PHASE12_INTEGRATION
+# PHASE13_INTEGRATION

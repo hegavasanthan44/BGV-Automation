@@ -1,0 +1,95 @@
+[
+  {
+    "profile_id": "pwc-intermittent-v1",
+    "company_code": "PWC",
+    "company_name": "PwC",
+    "vendor_name": "Matrix",
+    "workflow_type": "Intermittent",
+    "policy_version": 1,
+    "source": "Check list for BGV process.docx",
+    "legacy_checklists": true,
+    "collection_ready": true,
+    "requirements": [
+      "Basic database, criminal, ID and UAN verification checks.",
+      "Keep existing PwC Intermittent collection checklist unchanged."
+    ],
+    "notes": ["Existing prototype collection rules retained. Independent verification remains a human/vendor responsibility."]
+  },
+  {
+    "profile_id": "pwc-full-v1",
+    "company_code": "PWC",
+    "company_name": "PwC",
+    "vendor_name": "Matrix",
+    "workflow_type": "Full",
+    "policy_version": 1,
+    "source": "Check list for BGV process.docx",
+    "legacy_checklists": true,
+    "collection_ready": true,
+    "requirements": [
+      "All four basic checks; education and previous employment checks.",
+      "Graduation certificate mandatory; passport if available; PG certificate if applicable.",
+      "Previous employment offer, appointment (if requested), experience/relieving, last three months' payslips; bank statement (if requested, latest 3–6 months) and Form 16 (if requested).",
+      "BGV form, LOA, UAN/PF service history and identity evidence."
+    ],
+    "notes": ["Existing PwC Full collection rules retained, including prior conditional employment labels; confirm actual applicability with the reviewer."]
+  },
+  {
+    "profile_id": "adobe-standard-v1",
+    "company_code": "ADOBE",
+    "company_name": "Adobe",
+    "vendor_name": "ScoutLogic",
+    "workflow_type": "Standard",
+    "policy_version": 1,
+    "source": "Scoutlogic BGV check list- Adobe.xlsx (Sheet1)",
+    "legacy_checklists": false,
+    "collection_ready": false,
+    "document_checklist": {
+      "mandatory": ["COI Screenshot", "PAN Card", "Aadhaar Card", "Highest Educational Qualification Certificate"],
+      "optional": [],
+      "conditional": ["Offer Letter", "Payslips", "Service Letter"]
+    },
+    "check_names": ["COI Completion", "Identity Check", "Highest Educational Qualification", "Employment Verification", "Reference Verification"],
+    "requirements": [
+      "Completed COI screenshot is required.",
+      "PAN and Aadhaar identity evidence.",
+      "Highest educational qualification certificate; seal and signature must be clearly visible.",
+      "Offer letters, payslips and service letters for the last four employments.",
+      "Official email IDs of previous employers for reference verification."
+    ],
+    "notes": [
+      "Standard is a local label: the source does not specify Intermittent or Full.",
+      "Employment evidence is applicable per employment, not a single file per category. Generic upload labels are preview slots only. Phase 13 will implement repeated employment records and evidence.",
+      "Reference email entries and certificate visibility checks are not yet enforced. Final submission and automation are locked until Phase 13."
+    ]
+  },
+  {
+    "profile_id": "dell-standard-v1",
+    "company_code": "DELL",
+    "company_name": "Dell",
+    "vendor_name": "C-First",
+    "workflow_type": "Standard",
+    "policy_version": 1,
+    "source": "c-First Dell.docx",
+    "legacy_checklists": false,
+    "collection_ready": false,
+    "document_checklist": {
+      "mandatory": ["Aadhaar Card", "PAN Card"],
+      "optional": [],
+      "conditional": ["Bachelor's Qualification Certificate"]
+    },
+    "check_names": ["Identity Check", "E-Court Verification", "Database Check", "Bachelor's Education Verification", "Employment Verification - Last 5 Years"],
+    "requirements": [
+      "Aadhaar and PAN identity check.",
+      "E-Court verification: permanent and current addresses.",
+      "Database check.",
+      "Bachelor's education verification.",
+      "Employment verification for the last five years."
+    ],
+    "notes": [
+      "Standard is a local label: the source does not specify Intermittent or Full.",
+      "Bachelor's certificate is an illustrative collection slot; acceptable proof and employment document types are not specified by the source. Confirm them with your mentor.",
+      "Permanent/current address and five-year employment records require Phase 13. E-Court and database checks require independent vendor review; no automated external checks.",
+      "Final submission and automation are locked until Phase 13."
+    ]
+  }
+]

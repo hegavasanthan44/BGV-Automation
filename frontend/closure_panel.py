@@ -23,7 +23,9 @@ def render_closure_panel():
         cases=get_all_cases()["cases"]
         if not cases:
             st.info("Create a fictional case first.");return
-        names={c["case_id"]:c for c in cases}
+        names={c["case_id"]:c for c in cases if c.get("collection_ready", True)}
+        if not names:
+            st.info("No case ready for vendor closure. Company preview cases require Phase 13.");return
         cid=st.selectbox("Case",list(names),format_func=lambda c:f"{names[c]['candidate_name']} | {names[c]['bgv_type']} | {c}",key="p10_case")
         path="/closure/cases/"+cid
         st.button("Refresh latest state",key="p10_refresh")
@@ -80,6 +82,9 @@ def render_closure_panel():
                 else:
                     st.info("Historical report: category counters not available. For an unapproved case, rerun LangGraph locally to refresh using Phase 11.1.")
                 st.write("Observations:",obs)
+                if "fictional_candidate_form" in manifest:
+                    with st.expander("Structured fictional candidate form included in approved package"):
+                        st.json(manifest["fictional_candidate_form"])
                 st.write("Verification categories:",manifest["checks"])
                 ok=st.checkbox("I reviewed the latest AI observations, conditional applicability and exact fictional package. Approve sharing to the two owned test inboxes.",key="p10_approval_"+cid+"_"+p["fingerprint"])
                 if st.button("Approve vendor sharing",type="primary",disabled=not ok,key="p10_approve"):
@@ -122,3 +127,5 @@ def render_closure_panel():
         st.error(error_message(e))
 # PHASE11_INTEGRATION
 # PHASE11_1_INTEGRATION
+# PHASE12_INTEGRATION
+# PHASE13_INTEGRATION

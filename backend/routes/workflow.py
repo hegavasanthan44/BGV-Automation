@@ -1,4 +1,6 @@
 """Local-only, user-triggered LangGraph workflow API for fictional cases."""
+from backend.utils.advanced_ocr import extract_document, add_diagnostics
+from backend.utils.company_policy_service import require_collection_ready
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
@@ -43,6 +45,7 @@ def run_case(case_id: str, request: WorkflowRequest, db: Session = Depends(get_d
         raise HTTPException(404, "Case not found.")
     from backend.utils.closure_service import freeze_guard
     freeze_guard(db, case_id)
+    require_collection_ready(db, case)
     form = db.get(CandidateSubmission, case_id)
     if form is None or not form.submitted_at:
         raise HTTPException(409, "Candidate submission must be finalized first.")
@@ -74,9 +77,11 @@ def run_case(case_id: str, request: WorkflowRequest, db: Session = Depends(get_d
             return row.result, "saved analysis"
         # Phase 3 already guards any Gemini request with synthetic fixture markers;
         # the client also confirmed the entire case is fictional.
-        text, method, notes = extract_text(bytes(doc.content), doc.extension)
+        extracted = extract_document(bytes(doc.content), doc.extension)
+        text, method, notes = extracted.text, extracted.method, extracted.notes
         result = analyze_document(text, method, notes, doc.document_type,
                     allowed_documents(checklist), form.form_data, use_gemini=use_gemini)
+        result = add_diagnostics(result, extracted)
         if row is None:
             row = DocumentReview(document_id=doc.document_id, case_id=case_id)
             db.add(row)
@@ -108,3 +113,5 @@ def run_case(case_id: str, request: WorkflowRequest, db: Session = Depends(get_d
         raise HTTPException(500, "Workflow could not finish. Existing saved reviews were not changed.")
 # PHASE10_INTEGRATION
 # PHASE11_1_INTEGRATION
+# PHASE12_INTEGRATION
+# PHASE14_INTEGRATION

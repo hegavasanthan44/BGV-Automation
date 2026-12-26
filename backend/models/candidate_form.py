@@ -15,6 +15,7 @@ class CandidateForm(BaseModel):
     uan: str = Field(default="", max_length=40)
     reference_details: str = Field(default="", max_length=2000)
     consent: bool
+    company_data: dict | None = None
 
     @field_validator("date_of_birth")
     @classmethod
@@ -22,3 +23,4 @@ class CandidateForm(BaseModel):
         if value > date.today() or value.year < 1900:
             raise ValueError("Enter a valid date of birth.")
         return value
+# PHASE13_INTEGRATION

@@ -1,4 +1,5 @@
 """Case-scoped vendor authorization and durable, at-most-once automatic test email."""
+from backend.utils.company_policy_service import require_collection_ready
 from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -25,6 +26,7 @@ def lock_case(db,cid):
     case=db.scalar(select(VerificationCase).where(VerificationCase.case_id==cid).with_for_update())
     if not case:
         raise HTTPException(404,"Case not found.")
+    require_collection_ready(db, case)
     return case
 
 def row_for(db,cid):
@@ -226,3 +228,4 @@ def closure_tick(db):
             db.rollback()
             print("Phase 10 vendor task blocked:",type(exc).__name__,"(inspect local Vendor Closure status)")
 # PHASE11_INTEGRATION
+# PHASE12_INTEGRATION

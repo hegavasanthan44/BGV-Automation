@@ -42,6 +42,9 @@ try:
         st.session_state["vendor_package"]=call("GET","/package").content
     if ok and "vendor_package" in st.session_state:
         st.download_button("Download approved package",st.session_state["vendor_package"],"Vendor_Package_TEST.zip",mime="application/zip")
+    if ok and "fictional_candidate_form" in p:
+        with st.expander("Approved fictional candidate form"):
+            st.json(p["fictional_candidate_form"])
     st.subheader("Document and verification checklist")
     for i in p["items"]:
         status=i["state"]
@@ -80,3 +83,4 @@ try:
 except requests.RequestException:
     st.error("Unable to reach local backend. Check FastAPI on port 8000.")
 # PHASE11_INTEGRATION
+# PHASE13_INTEGRATION

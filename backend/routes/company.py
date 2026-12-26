@@ -1,0 +1,61 @@
+"""Staff-only company case creation. No client-supplied vendor or checklists."""
+from copy import deepcopy
+from uuid import uuid4
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from sqlalchemy import Enum as SAEnum
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+from backend.database import get_db
+from backend.models.db_models import VerificationCase
+from backend.routes.candidate import issue_link
+from backend.routes.recruiter import serialize_case
+from backend.utils.company_policy_service import active_profiles, profile_for_creation, snapshot_row
+
+router = APIRouter(prefix="/company", tags=["Company policy - fictional prototype"])
+
+class CompanyCaseCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    profile_id: str = Field(min_length=1, max_length=50)
+    candidate_name: str = Field(min_length=2,max_length=150)
+    candidate_email: EmailStr
+    recruiter_email: EmailStr
+    vendor_email: EmailStr
+    synthetic_only: bool = False
+
+@router.get("/policies")
+def catalog(db: Session = Depends(get_db)):
+    return {"profiles": active_profiles(db)}
+
+@router.post("/cases", status_code=201)
+def create_company_case(req: CompanyCaseCreate, db: Session = Depends(get_db)):
+    if not req.synthetic_only:
+        raise HTTPException(400, "Confirm fictional case details only.")
+    policy = profile_for_creation(db, req.profile_id)
+    # Do not attempt an implicit migration if an old database uses an enum without Standard.
+    column_type = VerificationCase.__table__.c.bgv_type.type
+    if isinstance(column_type, SAEnum) and policy["workflow_type"] not in column_type.enums:
+        raise HTTPException(409, "Your legacy BGV column does not support this workflow label. Contact the developer; no case was created.")
+    if getattr(column_type,"length",None) and len(policy["workflow_type"]) > column_type.length:
+        raise HTTPException(409, "Your legacy BGV column is too short for this workflow label.")
+    case = VerificationCase(
+        case_id=f"{policy['company_code']}-BGV-{uuid4().hex.upper()}",
+        candidate_name=req.candidate_name, candidate_email=str(req.candidate_email),
+        recruiter_email=str(req.recruiter_email), vendor_email=str(req.vendor_email),
+        vendor_name=policy["vendor_name"], bgv_type=policy["workflow_type"],
+        verification_checklist=deepcopy(policy["verification_checklist"]),
+        document_checklist=deepcopy(policy["document_checklist"]),
+        document_status="Pending", vendor_status="Not Started",
+        signed_report_status="Pending", overall_status="Documents Pending")
+    try:
+        db.add(case)
+        db.flush()
+        db.add(snapshot_row(case.case_id, policy))
+        invitation = issue_link(db, case.case_id)
+        db.flush()
+        response = {"message":"BGV case created successfully", "case":serialize_case(case, db), **invitation}
+        db.commit()
+        return response
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(500, "Unable to save company case. Check local backend and database schema; no partial case was saved.")

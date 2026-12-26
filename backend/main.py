@@ -16,6 +16,8 @@ from backend.routes import monitoring
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    from backend.utils.company_policy_service import seed_profiles
+    seed_profiles(engine)
     try:
         yield
     finally:
@@ -23,7 +25,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="PWC BGV Automation Agent",
+    title="Multi-Company BGV Automation Agent",
     description="AI-powered Employee Background Verification",
     version="2.0.0",
     lifespan=lifespan
@@ -41,8 +43,8 @@ app.include_router(monitoring.router)
 
 @app.get("/")
 def home():
-    return {"project": "PWC BGV Automation Agent",
-            "vendor": "Matrix", "status": "Running"}
+    return {"project": "Multi-Company BGV Automation Agent",
+            "vendor": "Assigned by company policy", "status": "Running"}
 
 
 @app.get("/health")
@@ -65,3 +67,7 @@ app.include_router(closure.router)
 from backend.routes import correction
 app.include_router(correction.router)
 # PHASE11_INTEGRATION
+
+from backend.routes import company
+app.include_router(company.router)
+# PHASE12_INTEGRATION

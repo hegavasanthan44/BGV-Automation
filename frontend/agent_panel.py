@@ -39,7 +39,7 @@ def render_agent_panel():
         cases = get_all_cases()["cases"]
         enrolled = {e["case_id"]:e for e in state["enrollments"]}
         by_id = {c["case_id"]:c for c in cases}
-        choices = [cid for cid in by_id if cid not in enrolled]
+        choices = [cid for cid in by_id if cid not in enrolled and by_id[cid].get("collection_ready", True)]
         if choices:
             cid = st.selectbox("Case to enroll",choices,format_func=lambda x:f"{by_id[x]['candidate_name']} | {by_id[x]['bgv_type']} | {x}")
             case = get_case(cid)
@@ -91,3 +91,4 @@ def render_agent_panel():
         st.caption("Succeeded email means Gmail acceptance, not delivery. Needs review requires manual investigation; uncertain sends are never automatically retried.")
     except requests.RequestException as exc:
         st.error(error_message(exc))
+# PHASE12_INTEGRATION

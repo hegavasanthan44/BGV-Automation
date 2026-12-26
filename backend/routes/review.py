@@ -1,3 +1,4 @@
+from backend.utils.advanced_ocr import extract_document, add_diagnostics
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -47,9 +48,11 @@ def run_review(case_id: str, document_id: str, request: ReviewRequest, db: Sessi
                         CandidateDocument.document_id == document_id).with_for_update())
     if not doc:
         raise HTTPException(404, "Document not found in this case.")
-    text, method, notes = extract_text(bytes(doc.content), doc.extension)
+    extracted = extract_document(bytes(doc.content), doc.extension)
+    text, method, notes = extracted.text, extracted.method, extracted.notes
     result = analyze_document(text, method, notes, doc.document_type, allowed_documents(case.document_checklist),
                               form.form_data, use_gemini=request.use_gemini)
+    result = add_diagnostics(result, extracted)
     row = db.get(DocumentReview, document_id)
     if not row:
         row = DocumentReview(document_id=document_id, case_id=case_id)
@@ -59,3 +62,4 @@ def run_review(case_id: str, document_id: str, request: ReviewRequest, db: Sessi
     db.commit()
     return result
 # PHASE10_INTEGRATION
+# PHASE14_INTEGRATION

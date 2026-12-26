@@ -9,7 +9,7 @@ from api_client import (
     check_backend, create_case, get_all_cases, get_case, regenerate_link, error_message
 )
 
-st.set_page_config(page_title="PWC BGV Automation", page_icon="🛡️", layout="wide")
+st.set_page_config(page_title="Multi-Company BGV Automation", page_icon="🛡️", layout="wide")
 
 # PHASE9_STAFF_GATE
 from staff_auth import require_staff
@@ -48,7 +48,7 @@ def show_checklist(checklist):
 
 
 with st.sidebar:
-    st.title("🛡️ PWC BGV")
+    st.title("🛡️ BGV Automation")
     page = st.radio("Navigation", ["Dashboard", "Create BGV Case", "View BGV Cases","Email Communication","Vendor Handoff","Autonomous Agent","Monitoring & Reports", "Vendor Closure", "Document Corrections"])
     st.divider()
     try:
@@ -61,7 +61,7 @@ with st.sidebar:
         st.error("Backend disconnected")
     st.caption("Version 2.0 · Local prototype")
 
-st.title("PWC BGV Automation Agent")
+st.title("Multi-Company BGV Automation Agent")
 st.caption("Recruiter Management Portal")
 st.divider()
 
@@ -96,49 +96,17 @@ try:
             with right:
                 st.subheader("Case Status Distribution")
                 st.bar_chart(df["overall_status"].value_counts())
+            st.subheader("Company Distribution")
+            st.bar_chart(df["company_name"].value_counts())
             st.subheader("Recent BGV Cases")
-            st.dataframe(df[["case_id", "candidate_name", "bgv_type", "overall_status"]].head(10),
+            st.dataframe(df[["case_id", "candidate_name", "company_name", "vendor_name", "bgv_type", "overall_status"]].head(10),
                          use_container_width=True, hide_index=True)
         else:
             st.info("No BGV cases yet.")
 
     elif page == "Create BGV Case":
-        st.header("Register New Candidate")
-        with st.form("candidate_registration"):
-            left, right = st.columns(2)
-            with left:
-                name = st.text_input("Candidate Full Name *")
-                email = st.text_input("Candidate Email *")
-                recruiter = st.text_input("Recruiter Email *")
-            with right:
-                vendor_name = st.text_input("Vendor Name *", value="Matrix")
-                vendor_email = st.text_input("Vendor Email *")
-                bgv_type = st.selectbox("BGV Type *", ["Intermittent", "Full"])
-            submitted = st.form_submit_button("Create BGV Case", type="primary", use_container_width=True)
-
-        if submitted:
-            st.session_state.pop("new_case_result", None)
-            if not all(value.strip() for value in (name, email, recruiter, vendor_name, vendor_email)):
-                st.warning("Please complete all required fields.")
-            else:
-                with st.spinner("Creating BGV case..."):
-                    st.session_state.new_case_result = create_case({
-                        "candidate_name": name.strip(), "candidate_email": email.strip(),
-                        "recruiter_email": recruiter.strip(), "vendor_name": vendor_name.strip(),
-                        "vendor_email": vendor_email.strip(), "bgv_type": bgv_type
-                    })
-        result = st.session_state.get("new_case_result")
-        if result:
-            case = result["case"]
-            st.success("BGV case created successfully.")
-            st.code(case["case_id"], language=None)
-            st.write("BGV type:", case["bgv_type"])
-            show_invitation(result)
-            st.subheader("Verification Checklist")
-            st.dataframe(pd.DataFrame(case["verification_checklist"]), hide_index=True,
-                         use_container_width=True)
-            st.subheader("Document Checklist")
-            show_checklist(case["document_checklist"])
+        from company_panel import render_company_registration
+        render_company_registration(show_invitation, show_checklist)
 
     elif page == "Document Corrections":
         from correction_panel import render_correction_panel
@@ -157,7 +125,8 @@ try:
             df = pd.DataFrame(cases)
             left, right = st.columns(2)
             search = left.text_input("Search by name, email or Case ID")
-            type_filter = right.selectbox("Filter BGV Type", ["All", "Intermittent", "Full"])
+            type_filter = right.selectbox("Filter BGV Type", ["All"] + sorted(df["bgv_type"].unique().tolist()))
+            company_filter = st.selectbox("Filter company", ["All"] + sorted(df["company_name"].unique().tolist()), key="p12_company_filter")
             if search:
                 mask = pd.Series(False, index=df.index)
                 for column in ("candidate_name", "candidate_email", "case_id"):
@@ -165,14 +134,20 @@ try:
                 df = df[mask]
             if type_filter != "All":
                 df = df[df["bgv_type"] == type_filter]
+            if company_filter != "All":
+                df = df[df["company_name"] == company_filter]
             st.write(f"Showing {len(df)} of {len(cases)} cases")
-            st.dataframe(df[["case_id", "candidate_name", "candidate_email", "bgv_type",
+            st.dataframe(df[["case_id", "candidate_name", "company_name", "vendor_name", "candidate_email", "bgv_type",
                              "overall_status", "created_at"]], hide_index=True, use_container_width=True)
             if not df.empty:
                 names = dict(zip(df.case_id, df.candidate_name))
                 selected = st.selectbox("Select a candidate", list(names), format_func=lambda i: f"{names[i]} | {i}")
                 case = get_case(selected)
                 st.subheader("Case Details")
+                st.write("Company:", case.get("company_name", "Legacy PwC workflow"))
+                st.caption("Policy: " + str(case.get("profile_id") or "Legacy checklist retained"))
+                if not case.get("collection_ready", True):
+                    st.warning("Collection preview only; Phase 13 required for final submission.")
                 left, right = st.columns(2)
                 for column, labels in ((left, ("candidate_name", "candidate_email", "bgv_type")),
                                        (right, ("vendor_name", "document_status", "overall_status"))):
@@ -225,3 +200,4 @@ st.divider()
 st.caption("Development prototype · Synthetic data only")
 # PHASE10_INTEGRATION
 # PHASE11_INTEGRATION
+# PHASE12_INTEGRATION

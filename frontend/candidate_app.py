@@ -1,3 +1,4 @@
+from company_form import history_count, render_structured
 from datetime import date
 import streamlit as st
 import pandas as pd
@@ -20,7 +21,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-st.title("PWC Background Verification")
+st.title("Background Verification")
 st.caption("Candidate submission portal · Local prototype")
 st.warning("Development testing only. Use fictional details and dummy documents.")
 
@@ -67,7 +68,15 @@ submitted = portal["submitted"]
 
 st.subheader("Welcome")
 st.text(portal["candidate_name"])
+st.write("Company:", portal.get("company_name", "Legacy PwC workflow"))
+st.write("Verification vendor:", portal.get("vendor_name", "Not specified"))
 st.write("BGV type:", portal["bgv_type"])
+if portal.get("requirements"):
+    with st.expander("Company requirements", expanded=True):
+        for item in portal["requirements"]: st.write("• "+item)
+        for note in portal.get("notes", []): st.caption(note)
+if not portal.get("collection_ready", True):
+    st.warning("Historical collection preview. This draft stays locked; ask the recruiter to create a new case using the current company policy.")
 st.caption("Case reference")
 st.code(portal["case_id"], language=None)
 
@@ -96,6 +105,8 @@ if section == "BGV Form":
     if submitted:
         st.success("Your form has been saved and finalized.")
     else:
+        schema=portal.get("form_schema")
+        count=history_count(schema,existing)
         with st.form("candidate_bgv_form"):
             st.markdown("**Personal information**")
             left, right = st.columns(2)
@@ -110,16 +121,22 @@ if section == "BGV Form":
                                     value=existing.get("uan", ""), key="candidate_uan")
             address = st.text_area("Current address *", value=existing.get("current_address", ""), key="candidate_address")
             previous = st.text_area("Previous addresses (if applicable)", value=existing.get("previous_addresses", ""), key="candidate_previous")
-            st.markdown("**Education and employment**")
             full = portal["bgv_type"] == "Full"
-            education = st.text_area("Education details" + (" *" if full else " (if applicable)"),
-                                     value=existing.get("education_details", ""), key="candidate_education",
-                                     placeholder="Degree, institution, graduation year")
-            employment = st.text_area("Employment details" + (" *" if full else " (if applicable)"),
-                                      value=existing.get("employment_details", ""), key="candidate_employment",
-                                      placeholder="Company, role, dates; enter Not applicable if a fresher")
-            reference = st.text_area("Reference details (if requested)",
-                                     value=existing.get("reference_details", ""), key="candidate_reference")
+            company_data = None
+            if schema:
+                company_data=render_structured(schema,existing,count)
+                education=employment=reference=""
+            else:
+                st.markdown("**Education and employment**")
+                full = portal["bgv_type"] == "Full"
+                education = st.text_area("Education details" + (" *" if full else " (if applicable)"),
+                                         value=existing.get("education_details", ""), key="candidate_education",
+                                         placeholder="Degree, institution, graduation year")
+                employment = st.text_area("Employment details" + (" *" if full else " (if applicable)"),
+                                          value=existing.get("employment_details", ""), key="candidate_employment",
+                                          placeholder="Company, role, dates; enter Not applicable if a fresher")
+                reference = st.text_area("Reference details (if requested)",
+                                         value=existing.get("reference_details", ""), key="candidate_reference")
             consent = st.checkbox(
                 "I agree to submit fictional test information for this BGV prototype.",
                 value=existing.get("consent", False), key="candidate_consent"
@@ -137,7 +154,7 @@ if section == "BGV Form":
                         "phone": phone.strip(), "current_address": address.strip(),
                         "previous_addresses": previous.strip(), "education_details": education.strip(),
                         "employment_details": employment.strip(), "uan": uan.strip(),
-                        "reference_details": reference.strip(), "consent": consent
+                        "reference_details": reference.strip(), "consent": consent, **({"company_data":company_data} if schema else {})
                     })
                     st.session_state.candidate_notice = "BGV form saved."
                     st.rerun()
@@ -146,6 +163,8 @@ if section == "BGV Form":
 
 elif section == "Documents":
     st.subheader("Document Checklist")
+    if portal.get("form_schema")=="adobe-v1" and not saved:
+        st.info("Save the structured form first to generate employment evidence slots.");
     received = {d["document_type"] for d in documents}
     rows = [
         {"Document": document, "Requirement": group, "Status": "Received" if document in received else "Pending"}
@@ -199,6 +218,8 @@ elif section == "Documents":
 elif section == "Review & Submit":
     st.subheader("Review and Submit")
     st.write("Digital BGV form:", "Saved" if saved else "Pending")
+    if portal.get("form_schema") and saved:
+        st.caption("Structured company form is saved. Final submission revalidates it and checks all mandatory upload labels.")
     st.write("Mandatory categories received:", f"{len(mandatory) - len(missing)} / {len(mandatory)}")
     if missing:
         st.warning("Missing mandatory documents:")
@@ -207,7 +228,7 @@ elif section == "Review & Submit":
     if not submitted:
         st.info("Final submission locks the form and uploaded files. Conditional document requirements remain subject to human review.")
         confirmed = st.checkbox("I have reviewed my fictional test submission.", key="candidate_confirm")
-        if st.button("Submit BGV Application", type="primary", disabled=not (saved and not missing and confirmed)):
+        if st.button("Submit BGV Application", type="primary", disabled=not (saved and not missing and confirmed and portal.get("collection_ready", True))):
             try:
                 submit_candidate(token)
                 st.session_state.candidate_notice = "Submission successfully received."
@@ -220,3 +241,5 @@ elif section == "Review & Submit":
 
 st.divider()
 st.caption("Synthetic data only · Candidate document collection, not official verification")
+# PHASE12_INTEGRATION
+# PHASE13_INTEGRATION

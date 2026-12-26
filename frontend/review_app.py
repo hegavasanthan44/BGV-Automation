@@ -1,4 +1,5 @@
 """Phase 3 reviewer UI. Replace frontend/review_app.py only."""
+from ocr_panel import render_document_ocr
 from staff_auth import staff_request
 from html import escape
 import requests
@@ -206,6 +207,7 @@ try:
 
     with detail_col:
         st.subheader("Document observations")
+        render_document_ocr(st, result)
         doc = targets[selected]
         result = doc["result"]
         if result:
@@ -254,3 +256,4 @@ try:
 
 except requests.RequestException as exc:
     st.error(error_message(exc))
+# PHASE14_INTEGRATION

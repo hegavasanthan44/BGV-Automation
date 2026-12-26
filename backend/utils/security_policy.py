@@ -107,3 +107,9 @@ RULES += [
  ("POST",r"/correction-portal/replacement","correction","correction_replacement"),
 ]
 # PHASE11_INTEGRATION
+
+RULES += [
+ ("GET", r"/company/policies", OPS, "company_catalog"),
+ ("POST", r"/company/cases", OPS, "company_case_create"),
+]
+# PHASE12_INTEGRATION

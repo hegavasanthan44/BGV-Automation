@@ -1,3 +1,4 @@
+from backend.utils.company_policy_service import case_metadata
 from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -15,9 +16,9 @@ from backend.routes.candidate import issue_link, submission_summary
 router = APIRouter(prefix="/recruiter", tags=["Recruiter"])
 
 
-def serialize_case(case):
-    return {column.name: getattr(case, column.name)
-            for column in case.__table__.columns}
+def serialize_case(case, db):
+    return {**{column.name: getattr(case, column.name)
+            for column in case.__table__.columns}, **case_metadata(db, case)}
 
 
 @router.post("/create-case", status_code=201)
@@ -43,7 +44,7 @@ def create_bgv_case(candidate: BGVCaseCreate, db: Session = Depends(get_db)):
         raise HTTPException(500, "Unable to save BGV case.")
     return {
         "message": "BGV case created successfully",
-        "case": serialize_case(case),
+        "case": serialize_case(case, db),
         **invitation
     }
 
@@ -54,7 +55,7 @@ def get_all_cases(db: Session = Depends(get_db)):
         VerificationCase.created_at.desc()
     )).all()
     return {"total_cases": len(cases),
-            "cases": [serialize_case(case) for case in cases]}
+            "cases": [serialize_case(case, db) for case in cases]}
 
 
 @router.get("/cases/{case_id}")
@@ -62,7 +63,7 @@ def get_case(case_id: str, db: Session = Depends(get_db)):
     case = db.get(VerificationCase, case_id)
     if case is None:
         raise HTTPException(404, "BGV case not found.")
-    return {**serialize_case(case), "candidate_submission": submission_summary(db, case)}
+    return {**serialize_case(case, db), "candidate_submission": submission_summary(db, case)}
 
 
 @router.post("/cases/{case_id}/candidate-link")
@@ -79,3 +80,4 @@ def regenerate_candidate_link(case_id: str, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(500, "Unable to generate candidate link.")
     return invitation
+# PHASE12_INTEGRATION

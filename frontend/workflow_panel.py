@@ -1,4 +1,5 @@
 """Add the case-level LangGraph controls to the existing recruiter review screen."""
+from ocr_panel import render_workflow_ocr
 from staff_auth import staff_request
 import requests
 import streamlit as st
@@ -54,6 +55,7 @@ def render_workflow_panel(case_id, docs):
         st.markdown("**Latest workflow report**")
         st.caption("Saved at " + str(latest["created_at"]) + " · Run ID: " + latest["run_id"])
         r = latest["report"]
+        render_workflow_ocr(st, r)
         metrics = st.columns(4)
         metrics[0].metric("Documents analyzed", f"{r['analyzed_documents']}/{r['total_documents']}")
         metrics[1].metric("Existing reviews reused", r["reused_analyses"])
@@ -91,3 +93,4 @@ def render_workflow_panel(case_id, docs):
             st.caption(f"{len(history)} most recent workflow runs stored; run history is not a clearance record.")
 # PHASE11_INTEGRATION
 # PHASE11_1_INTEGRATION
+# PHASE14_INTEGRATION

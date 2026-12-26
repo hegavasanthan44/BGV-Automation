@@ -1,4 +1,5 @@
 """LangGraph document-review workflow. No employment/verification decisions."""
+from backend.utils.advanced_ocr import evidence_summary
 from typing_extensions import TypedDict
 from langgraph.graph import StateGraph, START, END
 from backend.utils.category_classification import category_counts
@@ -37,7 +38,10 @@ def compact_observation(doc, result, source, gemini_requested=False):
         "differing_fields": differing_fields,
         "not_comparable": unavailable,
         "needs_inspection": needs_inspection,
-        "notes": notes
+        "notes": notes,
+        **({"extraction_quality": evidence_summary(result["extraction_quality"]),
+            "extraction_method": result.get("extraction_method", "Unknown")}
+           if result.get("extraction_quality") else {})
     }
 
 def summarize(state):
@@ -103,3 +107,4 @@ def build_workflow(load_inventory, process_document):
     graph.add_edge("assemble_report", END)
     return graph.compile()
 # PHASE11_1_INTEGRATION
+# PHASE14_INTEGRATION

@@ -30,3 +30,8 @@ Fictional_Signed_BGV_Report.pdf
 # Phase 11 local files
 .phase11_backups/
 .phase11_1_backups/
+
+# Phase 12 local backups
+.phase12_backups/
+.phase13_backups/
+.phase14_backups/

@@ -1,4 +1,5 @@
 """Local, explicitly confirmed, test-recipient-only Gmail communication."""
+from backend.utils.company_policy_service import require_collection_ready
 import hmac
 from datetime import datetime, timezone
 from typing import Literal
@@ -40,6 +41,7 @@ def prepare(db, case_id, request):
     case = db.get(VerificationCase, case_id)
     if case is None:
         raise HTTPException(404, "Case not found.")
+    require_collection_ready(db, case)
     form = db.get(CandidateSubmission, case_id)
     received = set(db.scalars(select(CandidateDocument.document_type).where(CandidateDocument.case_id == case_id)))
     missing = missing_documents(case.document_checklist, received)
@@ -161,3 +163,4 @@ def send(case_id: str, request: SendRequest, db: Session = Depends(get_db)):
         raise HTTPException(500, "Gmail accepted the email, but log update failed. Inspect Sent; do not retry.")
     return {"email_id": email_id, "status": "Sent", "gmail_message_id": message_id, "recipient": p["recipient"]}
 # PHASE10_INTEGRATION
+# PHASE12_INTEGRATION

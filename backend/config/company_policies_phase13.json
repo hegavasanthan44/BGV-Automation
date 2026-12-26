@@ -1,0 +1,122 @@
+[
+  {
+    "profile_id": "pwc-intermittent-v1",
+    "company_code": "PWC",
+    "company_name": "PwC",
+    "vendor_name": "Matrix",
+    "workflow_type": "Intermittent",
+    "policy_version": 1,
+    "source": "Check list for BGV process.docx",
+    "legacy_checklists": true,
+    "collection_ready": true,
+    "requirements": [
+      "Basic database, criminal, ID and UAN verification checks.",
+      "Keep existing PwC Intermittent collection checklist unchanged."
+    ],
+    "notes": [
+      "Existing prototype collection rules retained. Independent verification remains a human/vendor responsibility."
+    ]
+  },
+  {
+    "profile_id": "pwc-full-v1",
+    "company_code": "PWC",
+    "company_name": "PwC",
+    "vendor_name": "Matrix",
+    "workflow_type": "Full",
+    "policy_version": 1,
+    "source": "Check list for BGV process.docx",
+    "legacy_checklists": true,
+    "collection_ready": true,
+    "requirements": [
+      "All four basic checks; education and previous employment checks.",
+      "Graduation certificate mandatory; passport if available; PG certificate if applicable.",
+      "Previous employment offer, appointment (if requested), experience/relieving, last three months' payslips; bank statement (if requested, latest 3–6 months) and Form 16 (if requested).",
+      "BGV form, LOA, UAN/PF service history and identity evidence."
+    ],
+    "notes": [
+      "Existing PwC Full collection rules retained, including prior conditional employment labels; confirm actual applicability with the reviewer."
+    ]
+  },
+  {
+    "profile_id": "adobe-standard-v2",
+    "company_code": "ADOBE",
+    "company_name": "Adobe",
+    "vendor_name": "ScoutLogic",
+    "workflow_type": "Standard",
+    "policy_version": 2,
+    "source": "Scoutlogic BGV check list- Adobe.xlsx (Sheet1)",
+    "legacy_checklists": false,
+    "collection_ready": true,
+    "document_checklist": {
+      "mandatory": [
+        "COI Screenshot",
+        "PAN Card",
+        "Aadhaar Card",
+        "Highest Educational Qualification Certificate"
+      ],
+      "optional": [],
+      "conditional": []
+    },
+    "check_names": [
+      "COI Completion",
+      "Identity Check",
+      "Highest Educational Qualification",
+      "Employment Verification",
+      "Reference Verification"
+    ],
+    "requirements": [
+      "Completed COI screenshot is required.",
+      "PAN and Aadhaar identity evidence.",
+      "Highest educational qualification certificate; seal and signature must be clearly visible.",
+      "Offer letters, payslips and service letters for the last four employments.",
+      "Official email IDs of previous employers for reference verification."
+    ],
+    "notes": [
+      "Standard is a local label; no Intermittent/Full split is specified.",
+      "Save the structured form to generate offer letter, payslips and service letter slots for each of up to four most recent employments. No prior employment may be declared explicitly. Reference email format is checked, not its ownership.",
+      "Certificate seal/signature visibility and employer association require independent human review."
+    ],
+    "form_schema": "adobe-v1"
+  },
+  {
+    "profile_id": "dell-standard-v2",
+    "company_code": "DELL",
+    "company_name": "Dell",
+    "vendor_name": "C-First",
+    "workflow_type": "Standard",
+    "policy_version": 2,
+    "source": "c-First Dell.docx",
+    "legacy_checklists": false,
+    "collection_ready": true,
+    "document_checklist": {
+      "mandatory": [
+        "Aadhaar Card",
+        "PAN Card"
+      ],
+      "optional": [],
+      "conditional": [
+        "Bachelor's Qualification Certificate"
+      ]
+    },
+    "check_names": [
+      "Identity Check",
+      "E-Court Verification",
+      "Database Check",
+      "Bachelor's Education Verification",
+      "Employment Verification - Last 5 Years"
+    ],
+    "requirements": [
+      "Aadhaar and PAN identity check.",
+      "E-Court verification: permanent and current addresses.",
+      "Database check.",
+      "Bachelor's education verification.",
+      "Employment verification for the last five years."
+    ],
+    "notes": [
+      "Standard is a local label; no Intermittent/Full split is specified.",
+      "Permanent/current addresses, bachelor's details and continuous five-year month-level employment/non-employment history are required. Bachelor's certificate is a conditional illustrative slot; exact acceptable evidence and employment file types were not specified by the source.",
+      "E-Court, database, education and employment verification require independent vendor review. No external checks are automated."
+    ],
+    "form_schema": "dell-v1"
+  }
+]

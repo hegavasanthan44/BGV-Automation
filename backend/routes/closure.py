@@ -128,8 +128,11 @@ def revoke(cid:str,req:Confirm,db:Session=Depends(get_db)):
 
 @router.get("/vendor-portal/session")
 def session(authorization:str=Header(default=""),db:Session=Depends(get_db)):
-    _,row,_=access(db,bearer(authorization))
-    return public_view(db,row)
+    _,row,h=access(db,bearer(authorization))
+    result=public_view(db,row)
+    if "fictional_candidate_form" in h.manifest:
+        result["fictional_candidate_form"]=h.manifest["fictional_candidate_form"]
+    return result
 
 @router.get("/vendor-portal/package")
 def download(authorization:str=Header(default=""),db:Session=Depends(get_db)):
@@ -225,3 +228,4 @@ def close(cid:str,req:Close,request:Request,db:Session=Depends(get_db)):
     db.commit()
     return {"message":"BGV completed (fictional test). No employment decision."}
 # PHASE11_INTEGRATION
+# PHASE13_INTEGRATION

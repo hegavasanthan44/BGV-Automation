@@ -1,4 +1,5 @@
 """Local automation control API. Explicit enrollment is required for every test case."""
+from backend.utils.company_policy_service import require_collection_ready
 import secrets
 from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException
@@ -63,6 +64,7 @@ def enroll(cid: str, req: EnrollmentRequest, db: Session = Depends(get_db)):
     case = db.scalar(select(VerificationCase).where(VerificationCase.case_id == cid).with_for_update())
     if case is None:
         raise HTTPException(404, "Case not found.")
+    require_collection_ready(db, case)
     if db.get(AgentEnrollment, cid):
         raise HTTPException(409, "Case is already enrolled. Its approved policy cannot be changed here.")
     existing_handoff = db.get(VendorHandoff, cid)
@@ -120,3 +122,4 @@ def jobs(case_id: str | None = None, db: Session = Depends(get_db)):
     return {"jobs":[{"job_id":r.job_id,"case_id":r.case_id,"action":r.action,"state":r.state,
                     "attempts":r.attempts,"detail":r.detail,"due_at":r.due_at,
                     "created_at":r.created_at,"updated_at":r.updated_at} for r in rows]}
+# PHASE12_INTEGRATION

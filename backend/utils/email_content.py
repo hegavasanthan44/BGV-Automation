@@ -52,6 +52,10 @@ def compose(event, case_id, bgv_type, mandatory, missing, link="", review=None):
     else:
         raise ValueError("Unsupported communication event.")
     if event != "review_notice":
+        if bgv_type=="Standard" and case_id.startswith("ADOBE-BGV-"):
+            body += "\n\nComplete the highest qualification and up to four most recent employment records in the digital form. Saving generates per-employment offer letter, payslip and service letter slots. Include fictional reference email addresses."
+        elif bgv_type=="Standard" and case_id.startswith("DELL-BGV-"):
+            body += "\n\nComplete the digital form with current/permanent addresses, bachelor's education and the last five years of employment/non-employment periods."
         body += "\n\nThis link works only on the computer running the local prototype. Keep it private."
     return subject, body + "\n\nBGV Automation — development test only."
 
@@ -79,3 +83,4 @@ def build_raw_email(to, subject, body, cc=None):
     msg.set_content(body)
     return urlsafe_b64encode(msg.as_bytes()).decode("ascii")
 # PHASE10_INTEGRATION
+# PHASE13_INTEGRATION

@@ -1,4 +1,5 @@
 """PostgreSQL-backed local agent. Reuses Phase 4, 5 and 6 services."""
+from backend.utils.company_policy_service import case_metadata
 import os
 from datetime import timedelta
 from pathlib import Path
@@ -63,6 +64,8 @@ def snapshot(db, enrollment):
     if active_correction(db,cid):
         return [], None
     case = db.get(VerificationCase, cid)
+    if case is None or not case_metadata(db, case)["collection_ready"]:
+        return [], None
     sub = db.get(CandidateSubmission, cid)
     submitted = bool(sub and sub.submitted_at)
     docs = db.execute(select(CandidateDocument.document_id, CandidateDocument.document_type)
@@ -219,3 +222,4 @@ def tick(db):
         else:
             update_job(db, job_id, "Needs review", f"{code}; inspect the relevant dashboard/log. Not automatically retried.")
 # PHASE11_INTEGRATION
+# PHASE12_INTEGRATION
