@@ -16,7 +16,7 @@ def api(method, path, **kwargs):
 
 def render_workflow_panel(case_id, docs):
     with st.expander("LangGraph case workflow", expanded=True):
-        st.caption("Run the complete document review workflow. Existing analyses are reused; pending documents use local processing.")
+        st.caption("Run document review. Existing analyses are reused; pending uploads use local processing.")
         try:
             history = api("GET", f"/workflow/cases/{case_id}/runs")["runs"]
         except requests.RequestException as error:
@@ -97,3 +97,4 @@ def render_workflow_panel(case_id, docs):
 # PHASE11_1_INTEGRATION
 # PHASE14_INTEGRATION
 # PHASE15_INTEGRATION
+# PHASE19_INTEGRATION

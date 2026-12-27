@@ -162,10 +162,10 @@ def send_one(db,rid,cid):
         db.rollback();return False
     token=token_for(r)
     form_revision=bool(r.prior_snapshot.get("phase17"))
-    subject="[BGV TEST] Form field correction requested" if form_revision else "[BGV TEST] Document correction requested"
+    subject="[BGV TEST] Background Verification — Form Correction Required" if form_revision else "[BGV TEST] Background Verification — Document Correction Required"
     # Reason stays in the case-scoped portal; no private document contents or candidate details in email.
     body=("Fictional local test only. No real candidate action requested.\n"
-          +"Case: "+cid+("\nPlease inspect and revise the authorized fictional form field.\n" if form_revision else "\nPlease review the requested correction and upload a replacement dummy file.\n")
+          +"Case: "+cid+("\nPlease inspect and revise the authorized test form field.\n" if form_revision else "\nPlease review the correction request and upload the requested test replacement document.\n")
           +"Private localhost portal: http://127.0.0.1:8505/?token="+token+"\nKeep this link private.")
     service=get_service()
     to,cc=roles.correction_inboxes(db,row)
@@ -211,3 +211,4 @@ def correction_tick(db):
 # PHASE16_INTEGRATION
 # PHASE17_INTEGRATION
 # PHASE18_INTEGRATION
+# PHASE19_INTEGRATION

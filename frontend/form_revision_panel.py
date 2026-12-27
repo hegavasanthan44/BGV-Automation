@@ -11,10 +11,10 @@ def render_form_revision(st,p,cid,path,staff_post):
         st.write("Reported differences in:",", ".join(detail["documents"]))
         key=cid+field+data["form_digest"]+str(p.get("fingerprint"))
         with st.form("p17_form_"+key):
-            reason=st.text_area("Fictional reason for form correction",
+            reason=st.text_area("Form Correction Reason",
                 value="Please inspect the saved "+detail["label"]+" and correct it only if the submitted form is wrong.",max_chars=500)
-            ok=st.checkbox("I inspected the source and saved form, confirmed this field needs correction, and authorize a fictional notice and revocation of prior vendor access.")
-            send=st.form_submit_button("Authorize form correction",type="primary")
+            ok=st.checkbox("I inspected the source and saved form, confirmed this field needs correction, and authorize a test correction notice and revocation of prior vendor access.")
+            send=st.form_submit_button("Approve Form Correction",type="primary")
         if send:
             if not ok or not reason.strip():st.error("Confirm authorization and a specific reason.")
             else:
@@ -38,3 +38,4 @@ def render_form_revision(st,p,cid,path,staff_post):
             if rows:st.dataframe(rows,hide_index=True,use_container_width=True)
             st.caption("Historical text observations only. Current package needs fresh approval.")
         else:st.info("Waiting for the first post-revision workflow.")
+# PHASE19_INTEGRATION

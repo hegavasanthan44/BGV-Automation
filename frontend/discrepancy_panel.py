@@ -9,14 +9,14 @@ def csv_report(cid,documents):
         return "'"+text if text.lstrip().startswith(("=","+","-","@")) or text.startswith(("\t","\r","\n")) else text
     out=io.StringIO(newline="")
     writer=csv.writer(out,quoting=csv.QUOTE_ALL)
-    writer.writerow(["Fictional case ID","Document category","Filename","Category observation",
+    writer.writerow(["Case ID (test environment)","Document category","Filename","Category observation",
                      "Field","Field observation","Suggested action","Purpose"])
     for doc in documents:
         s=doc.get("discrepancy") or {}
         fields=s.get("fields") or {"—":"No configured field comparison"}
         for key,status in fields.items():
             writer.writerow([safe(v) for v in (cid,doc.get("type"),doc.get("filename"),s.get("category"),
-                key.replace("_"," "),status,s.get("kind"),"Fictional test; human inspection only")])
+                key.replace("_"," "),status,s.get("kind"),"Test environment; human inspection required")])
     return out.getvalue().encode("utf-8-sig")
 
 def render_discrepancies(st,p,cid):
@@ -32,9 +32,9 @@ def render_discrepancies(st,p,cid):
         "Not comparable":s.get("not_comparable",0),"Suggested action":s.get("kind","Unavailable")}
         for d,s in zip(docs,summaries)],hide_index=True,use_container_width=True)
     st.caption("Drafts use saved AI observations. Check whether the reference form or the document is wrong before requesting replacement. No automatic rejection or email.")
-    export=st.checkbox("Confirm fictional discrepancy report export",key="p16_export_"+cid)
+    export=st.checkbox("Confirm test-data discrepancy report export",key="p16_export_"+cid)
     st.download_button("Download discrepancy CSV",csv_report(cid,docs),
-        file_name="Fictional_Discrepancy_Report.csv",mime="text/csv",disabled=not export,key="p16_csv_"+cid)
+        file_name="BGV_Discrepancy_Report_TEST.csv",mime="text/csv",disabled=not export,key="p16_csv_"+cid)
 
 def render_correction_authorization(st,p,cid,path,staff_post):
     documents={d["document_id"]:d for d in p["documents"]}
@@ -56,10 +56,10 @@ def render_correction_authorization(st,p,cid,path,staff_post):
         st.caption("The prefilled reason is a draft. Verify the original and edit it as needed. If the saved form is wrong, do not ask the candidate to alter valid evidence.")
     version=summary["review_digest"]+str(p.get("fingerprint") or "")
     with st.form("p16_form_"+cid+"_"+doc+"_"+version):
-        reason=st.text_area("Fictional correction reason shown to candidate",value=summary.get("draft",""),
+        reason=st.text_area("Correction Reason Shown to Candidate",value=summary.get("draft",""),
             max_chars=500,key="p16_reason_"+cid+"_"+doc+"_"+version)
-        ok=st.checkbox("I inspected the exact document and saved form, confirmed a replacement is appropriate, and authorize the fictional correction. Revoke old vendor access and require fresh approval.")
-        submit=st.form_submit_button("Authorize correction",type="primary")
+        ok=st.checkbox("I inspected the exact document and saved form, confirmed a replacement is appropriate, and authorize this test correction. Revoke old vendor access and require fresh approval.")
+        submit=st.form_submit_button("Approve Correction Request",type="primary")
     if submit:
         if not ok or not reason.strip():
             st.error("Confirm human authorization and a specific reason.")
@@ -95,3 +95,4 @@ def render_correction_history(st,p,cid):
         st.caption("Current replacement review (may differ from the retained first review): "+
                    str(x.get("text_differences",0))+" text differences, "+str(x.get("not_comparable",0))+" not comparable.")
     st.caption("Text changes are observations only. The new vendor package still requires human approval and independent verification.")
+# PHASE19_INTEGRATION

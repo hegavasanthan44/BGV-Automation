@@ -113,3 +113,9 @@ RULES += [
  ("POST", r"/company/cases", OPS, "company_case_create"),
 ]
 # PHASE12_INTEGRATION
+RULES += [
+ ("GET",r"/case-workspace/overview",OPS,"case_workspace_overview"),
+ ("GET",rf"/case-workspace/cases/{ID}",OPS,"case_workspace_detail"),
+ ("GET",rf"/case-workspace/cases/{ID}/pdf",OPS,"case_workspace_export"),
+]
+# PHASE19_INTEGRATION

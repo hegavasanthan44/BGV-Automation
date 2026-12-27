@@ -59,7 +59,7 @@ with st.sidebar:
             st.warning("Backend available")
     except requests.RequestException:
         st.error("Backend disconnected")
-    st.caption("Version 2.0 · Local prototype")
+    st.caption("Test environment · Local application")
 
 st.title("Multi-Company BGV Automation Agent")
 st.caption("Recruiter Management Portal")
@@ -79,30 +79,8 @@ try:
         render_monitoring_panel()
 
     elif page == "Dashboard":
-        st.header("Recruiter Dashboard")
-        cases = get_all_cases()["cases"]
-        cols = st.columns(4)
-        cols[0].metric("Total BGV Cases", len(cases))
-        cols[1].metric("Documents Pending", sum(c["overall_status"] == "Documents Pending" for c in cases))
-        cols[2].metric("Vendor Verification", sum(c["vendor_status"] == "In Progress" for c in cases))
-        cols[3].metric("Completed Cases", sum(c["overall_status"] == "Completed" for c in cases))
-        st.metric("Awaiting AI Review", sum(c["overall_status"] == "Awaiting AI Review" for c in cases))
-        if cases:
-            df = pd.DataFrame(cases)
-            left, right = st.columns(2)
-            with left:
-                st.subheader("BGV Type Distribution")
-                st.bar_chart(df["bgv_type"].value_counts())
-            with right:
-                st.subheader("Case Status Distribution")
-                st.bar_chart(df["overall_status"].value_counts())
-            st.subheader("Company Distribution")
-            st.bar_chart(df["company_name"].value_counts())
-            st.subheader("Recent BGV Cases")
-            st.dataframe(df[["case_id", "candidate_name", "company_name", "vendor_name", "bgv_type", "overall_status"]].head(10),
-                         use_container_width=True, hide_index=True)
-        else:
-            st.info("No BGV cases yet.")
+        from case_workspace import render_case_workspace
+        render_case_workspace()
 
     elif page == "Create BGV Case":
         from company_panel import render_company_registration
@@ -197,7 +175,8 @@ except requests.RequestException as error:
     st.error(error_message(error))
 
 st.divider()
-st.caption("Development prototype · Synthetic data only")
+st.caption("Test environment · Authorized users")
 # PHASE10_INTEGRATION
 # PHASE11_INTEGRATION
 # PHASE12_INTEGRATION
+# PHASE19_INTEGRATION

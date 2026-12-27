@@ -40,7 +40,7 @@ def metric(area,label,value):
 
 def render_monitoring_panel():
     st.header("BGV Automation Control Center")
-    st.caption("Read-only reporting · Fictional test cases · IST timestamps")
+    st.caption("Management Reporting · Test environment · IST timestamps")
     st.warning("Document observations, Gmail acceptance and vendor responses do not indicate candidate clearance. No workflow is triggered from this page.")
     try:
         opts=api("/options")
@@ -129,7 +129,7 @@ def render_monitoring_panel():
         with report_tab:
             st.subheader("Export filtered monitoring summary")
             st.caption("PDF contains summary, pipeline and case register. Excel includes detailed metric tables. Exports use the same selected filters and a fresh database snapshot. No names, recipient addresses, document contents, links or tokens.")
-            confirm=st.checkbox("Confirm fictional test report export",key="monitor_export_confirm")
+            confirm=st.checkbox("Confirm test-data report export",key="monitor_export_confirm")
             fkey=tuple(sorted(params.items()))
             for fmt,label,mime in [("xlsx","Excel","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),("pdf","PDF","application/pdf")]:
                 if st.button("Generate "+label+" report",disabled=not confirm,key="monitor_generate_"+fmt):
@@ -140,3 +140,4 @@ def render_monitoring_panel():
                     st.download_button("Download "+label+" report",saved[1],file_name=f"BGV_Monitoring.{fmt}",mime=mime,key="monitor_download_"+fmt)
     except requests.RequestException as exc:
         st.error(error_message(exc))
+# PHASE19_INTEGRATION

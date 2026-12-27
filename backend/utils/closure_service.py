@@ -138,11 +138,11 @@ def eligible(db,row):
 def message(row,event):
     link="http://127.0.0.1:8504/?token="+token_for(row)
     if event==INVITE:
-        subject="[BGV TEST] Vendor document package"
-        body="Please inspect the approved fictional documents and record manual test results and comments."
+        subject="[BGV TEST] Background Verification — Vendor Verification Request"
+        body="Please inspect the approved test documents and record vendor verification results and comments."
     else:
-        subject="[BGV TEST] Signed BGV report request"
-        body="All checklist items have a fictional vendor Passed entry. Please upload the fictional signed PDF report."
+        subject="[BGV TEST] Request for Signed BGV Report"
+        body="All checklist items have a recorded test vendor Passed entry. Please upload the signed test BGV report."
     return subject, ("Fictional local test only; no actual candidate or vendor action requested.\n\n"
                      +"Case: "+row.case_id+"\n"+body+"\n\nPrivate localhost portal: "+link+
                      "\nKeep this link private. No official verification or hiring decision.")
@@ -235,3 +235,4 @@ def closure_tick(db):
 # PHASE12_INTEGRATION
 # PHASE17_INTEGRATION
 # PHASE18_INTEGRATION
+# PHASE19_INTEGRATION

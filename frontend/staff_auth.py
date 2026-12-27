@@ -35,7 +35,7 @@ def require_staff(allowed_roles):
     token=st.session_state.get(TOKEN_KEY)
     if not token:
         st.title("BGV Staff Login")
-        st.caption("Fictional local demonstration · Authorized staff only")
+        st.caption("Test environment · Authorized staff only")
         with st.form("staff_login",clear_on_submit=True):
             username=st.text_input("Username",max_chars=64)
             password=st.text_input("Password",type="password",max_chars=128)
@@ -92,3 +92,4 @@ def require_staff(allowed_roles):
             if "_audit_rows" in st.session_state:
                 st.dataframe(st.session_state["_audit_rows"],hide_index=True,use_container_width=True)
     return user
+# PHASE19_INTEGRATION

@@ -22,8 +22,8 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 st.title("Background Verification")
-st.caption("Candidate submission portal · Local prototype")
-st.warning("Development testing only. Use fictional details and dummy documents.")
+st.caption("Candidate Submission Portal · Test environment")
+st.warning("Test environment: use synthetic information and sample documents only.")
 
 # The link is exchanged for a Streamlit session value, then removed from the URL.
 # API calls carry the token in an Authorization header, not a URL parameter.
@@ -117,7 +117,7 @@ if section == "BGV Form":
                 birth = st.date_input("Date of birth *",
                     value=date.fromisoformat(existing["date_of_birth"]) if existing.get("date_of_birth") else None,
                     min_value=date(1900, 1, 1), max_value=date.today(), key="candidate_birth")
-                uan = st.text_input("UAN (if applicable; fictional values only)",
+                uan = st.text_input("UAN (if applicable; test value only)",
                                     value=existing.get("uan", ""), key="candidate_uan")
             address = st.text_area("Current address *", value=existing.get("current_address", ""), key="candidate_address")
             previous = st.text_area("Previous addresses (if applicable)", value=existing.get("previous_addresses", ""), key="candidate_previous")
@@ -138,7 +138,7 @@ if section == "BGV Form":
                 reference = st.text_area("Reference details (if requested)",
                                          value=existing.get("reference_details", ""), key="candidate_reference")
             consent = st.checkbox(
-                "I agree to submit fictional test information for this BGV prototype.",
+                "I confirm I am submitting synthetic test information for background verification.",
                 value=existing.get("consent", False), key="candidate_consent"
             )
             save = st.form_submit_button("Save BGV Form", type="primary")
@@ -227,7 +227,7 @@ elif section == "Review & Submit":
             st.write("• " + item)
     if not submitted:
         st.info("Final submission locks the form and uploaded files. Conditional document requirements remain subject to human review.")
-        confirmed = st.checkbox("I have reviewed my fictional test submission.", key="candidate_confirm")
+        confirmed = st.checkbox("I have reviewed my submission and confirm it contains only test data.", key="candidate_confirm")
         if st.button("Submit BGV Application", type="primary", disabled=not (saved and not missing and confirmed and portal.get("collection_ready", True))):
             try:
                 submit_candidate(token)
@@ -240,6 +240,7 @@ elif section == "Review & Submit":
         st.write("Submitted (UTC):", portal["submitted_at"])
 
 st.divider()
-st.caption("Synthetic data only · Candidate document collection, not official verification")
+st.caption("Test environment · Document collection is not verification")
 # PHASE12_INTEGRATION
 # PHASE13_INTEGRATION
+# PHASE19_INTEGRATION

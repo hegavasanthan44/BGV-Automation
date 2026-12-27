@@ -71,3 +71,7 @@ app.include_router(correction.router)
 from backend.routes import company
 app.include_router(company.router)
 # PHASE12_INTEGRATION
+
+from backend.routes import case_workspace
+app.include_router(case_workspace.router)
+# PHASE19_INTEGRATION

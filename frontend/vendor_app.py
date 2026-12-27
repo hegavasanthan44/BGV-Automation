@@ -6,7 +6,7 @@ import streamlit as st
 st.set_page_config(page_title="BGV Vendor Portal",page_icon="📋",layout="wide")
 BASE="http://127.0.0.1:8000/vendor-portal"
 st.title("BGV Vendor Portal")
-st.caption("Independent fictional vendor workspace · Human-entered observations and results")
+st.caption("Vendor Verification Portal · Human-entered results · Test environment")
 st.warning("Synthetic test documents only. Never enter real verification results or employee information.")
 if "token" in st.query_params:
     st.session_state.clear()
@@ -43,7 +43,7 @@ try:
     if ok and "vendor_package" in st.session_state:
         st.download_button("Download approved package",st.session_state["vendor_package"],"Vendor_Package_TEST.zip",mime="application/zip")
     if ok and "fictional_candidate_form" in p:
-        with st.expander("Approved fictional candidate form"):
+        with st.expander("Approved Candidate Form"):
             st.json(p["fictional_candidate_form"])
     st.subheader("Document and verification checklist")
     for i in p["items"]:
@@ -61,18 +61,18 @@ try:
                 states=["Pending","Passed","Failed","Needs clarification"]
                 with st.form("vendor_item_"+i["id"]):
                     state=st.selectbox("Human vendor result",states,index=states.index(status))
-                    note=st.text_area("Fictional vendor comment",value=i["comment"],max_chars=500)
+                    note=st.text_area("Vendor Verification Comment",value=i["comment"],max_chars=500)
                     if st.form_submit_button("Save vendor result",disabled=not ok):
                         call("POST","/item",json={"synthetic_only":True,"item_id":i["id"],"state":state,"comment":note})
                         st.rerun()
     if p["all_passed"]:
-        st.success("All items passed in this fictional case; signed report and recruiter approval required.")
+        st.success("All checklist items are recorded as Passed. Signed report and recruiter approval are required.")
     if p["report"]:
         st.success("Signed test PDF saved. Waiting for recruiter inspection.")
     elif p["all_passed"] and p["signed_requested"]:
         st.subheader("Upload signed BGV test report")
-        file=st.file_uploader("Fictional PDF (maximum 10 MiB)",type=["pdf"])
-        attestation=st.checkbox("I attest this PDF represents a signed fictional vendor report.")
+        file=st.file_uploader("Signed BGV Report PDF (maximum 10 MiB)",type=["pdf"])
+        attestation=st.checkbox("I attest this PDF represents a signed test vendor report.")
         if st.button("Submit signed test report",disabled=not(ok and attestation and file)):
             if file.size>10*1024*1024:st.error("File too large.");st.stop()
             call("POST","/signed-report",data={"synthetic_only":"true","signed_attestation":"true"},
@@ -84,3 +84,4 @@ except requests.RequestException:
     st.error("Unable to reach local backend. Check FastAPI on port 8000.")
 # PHASE11_INTEGRATION
 # PHASE13_INTEGRATION
+# PHASE19_INTEGRATION

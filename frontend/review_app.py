@@ -129,7 +129,7 @@ def api(method, path, **kwargs):
     response.raise_for_status()
     return response.json()
 
-st.markdown('<div class="bgv-header"><h1>BGV Document Review</h1><p>Recruiter workspace · Document extraction and comparison</p></div>', unsafe_allow_html=True)
+st.markdown('<div class="bgv-header"><h1>BGV Document Review</h1><p>Recruiter Workspace · Document Extraction and Comparison · Test environment</p></div>', unsafe_allow_html=True)
 st.warning("Local prototype: confirm fictional candidate data only. Never send real employee records to Gemini.")
 
 if st.session_state.pop("review_saved_notice", False):
@@ -139,7 +139,7 @@ try:
     cases = get_all_cases()["cases"]
     eligible = [c for c in cases if c.get("overall_status") == "Awaiting AI Review"]
     if not eligible:
-        st.info("No submitted cases awaiting review. Complete a fictional candidate submission first.")
+        st.info("No submitted cases awaiting review.")
         st.stop()
     case_map = {c["case_id"]: c for c in eligible}
 
@@ -258,3 +258,4 @@ try:
 except requests.RequestException as exc:
     st.error(error_message(exc))
 # PHASE14_INTEGRATION
+# PHASE19_INTEGRATION

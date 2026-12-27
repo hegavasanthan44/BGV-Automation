@@ -9,8 +9,8 @@ BASE="http://127.0.0.1:8000"
 
 def render_correction_panel():
     st.header("Document Corrections")
-    st.caption("Fictional test only · Targeted replacement · Fresh review and approval")
-    st.warning("Use only owned test inboxes and fictional documents. Human authorization is required before notification.")
+    st.caption("Targeted correction · Fresh review and approval · Test environment")
+    st.warning("Use owned test inboxes and synthetic documents only. Recruiter authorization is required.")
     try:
         cases=get_all_cases()["cases"]
         if not cases:st.info("Create a case first.");return
@@ -21,7 +21,7 @@ def render_correction_panel():
         res=staff_get(path,timeout=30);res.raise_for_status();p=res.json()
         if not p["enabled"]:
             render_discrepancies(st,p,cid)
-            st.info("Discrepancy report is read-only until Phase 10 is enabled for this fictional case.");return
+            st.info("Enable Vendor Closure to authorize correction requests.");return
         st.write("Case status:",p["case_status"])
         st.write("Test To:",p["test_to"]," · CC:",p["test_cc"])
         if p["active"]:
@@ -60,3 +60,4 @@ def render_correction_panel():
 # PHASE11_1_INTEGRATION
 # PHASE16_INTEGRATION
 # PHASE17_INTEGRATION
+# PHASE19_INTEGRATION

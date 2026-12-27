@@ -27,9 +27,9 @@ def send_one(db,cid):
     if db.scalar(select(EmailLog.email_id).where(EmailLog.dedupe_key==key)):
         db.rollback();return False
     to,cc=route
-    subject="[BGV TEST] Fictional BGV case completed"
+    subject="[BGV TEST] Background Verification Completed"
     body=("Fictional local test only. No actual employment or verification decision.\n"
-          +"Case: "+cid+"\nThe test recruiter recorded final closure after inspecting the fictional vendor results and signed report. "
+          +"Case: "+cid+"\nRecruiter closure has been recorded following inspection of the test vendor results and signed report. "
           +"Open the local staff portal to view the recorded case: http://127.0.0.1:8501")
     service=get_service();raw=build_raw_email(to,subject,body,cc=cc)
     eid,jid=str(uuid4()),str(uuid4())
@@ -60,3 +60,4 @@ def completion_tick(db):
             if send_one(db,cid):return
         except Exception as exc:
             db.rollback();print("Completion notice blocked:",type(exc).__name__,"(inspect email log)")
+# PHASE19_INTEGRATION

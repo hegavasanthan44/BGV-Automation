@@ -23,27 +23,27 @@ def extract_local_token(link):
 
 def compose(event, case_id, bgv_type, mandatory, missing, link="", review=None):
     """Do not copy personal names, emails, document contents or form values out."""
-    start = "This is a fictional BGV application test. No real candidate action is requested.\n\n"
+    start = "Test environment — synthetic data only. No real candidate action is requested.\n\n"
     basic = f"Test case: {case_id}\nBGV type: {bgv_type}\n"
     if event == "invitation":
-        subject = "[BGV TEST] Candidate document invitation"
-        body = (start + "Dear test candidate,\n\n" + basic
-                + "\nPlease upload the following fictional mandatory documents:\n"
+        subject = "[BGV TEST] Candidate Background Verification — Document Submission Required"
+        body = (start + "Dear Candidate,\n\n" + basic
+                + "\nPlease upload the following required test documents:\n"
                 + "\n".join("- " + item for item in mandatory)
                 + "\n\nLocal test portal:\n" + link)
     elif event == "missing_reminder":
         if not missing:
             raise ValueError("There are no missing mandatory document categories.")
-        subject = "[BGV TEST] Missing document reminder"
-        body = (start + "Dear test candidate,\n\n" + basic
+        subject = "[BGV TEST] Background Verification — Pending Documents"
+        body = (start + "Dear Candidate,\n\n" + basic
                 + "\nThe following mandatory upload categories are still missing:\n"
                 + "\n".join("- " + item for item in missing)
                 + "\n\nLocal test portal:\n" + link)
     elif event == "review_notice":
         if review is None:
             raise ValueError("Run the LangGraph workflow before creating a review notice.")
-        subject = "[BGV TEST] Document review summary"
-        body = (start + "Dear test recruiter,\n\n" + basic
+        subject = "[BGV TEST] AI Document Review Summary"
+        body = (start + "Dear Recruiter,\n\n" + basic
                 + f"Documents analyzed: {review['analyzed_documents']}/{review['total_documents']}\n"
                 + f"Documents with reported differences: {review['difference_count']}\n"
                 + f"Missing mandatory categories: {len(review['missing_mandatory'])}\n\n"
@@ -84,3 +84,4 @@ def build_raw_email(to, subject, body, cc=None):
     return urlsafe_b64encode(msg.as_bytes()).decode("ascii")
 # PHASE10_INTEGRATION
 # PHASE13_INTEGRATION
+# PHASE19_INTEGRATION

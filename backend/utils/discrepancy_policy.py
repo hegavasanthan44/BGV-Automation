@@ -53,16 +53,16 @@ def make_draft(summary):
     difference=names(fields,"Text differs")
     missing=names(fields,"Missing in document")
     if not summary.get("available"):
-        return {"kind":"Review first","draft":"Review the original fictional document before deciding whether a replacement is needed."}
+        return {"kind":"Review first","draft":"Review the original document before deciding whether a replacement is needed."}
     if summary.get("quality")=="Extraction needs review":
-        return {"kind":"Review first","draft":"The text extraction was incomplete or uncertain. Inspect the original and provide a clearer fictional copy only if the original is unreadable."}
+        return {"kind":"Review first","draft":"The text extraction was incomplete or uncertain. Inspect the original and provide a clearer test copy only if the original is unreadable."}
     if summary["category"]=="Mismatch":
-        return {"kind":"Replacement candidate","draft":"The uploaded fictional document appears to have a different category. Inspect the original and upload the correct requested document only if the category is incorrect."}
+        return {"kind":"Replacement candidate","draft":"The uploaded document appears to have a different category. Inspect the original and upload the correct requested test document only if the category is incorrect."}
     if summary["category"].startswith("Unknown"):
         return {"kind":"Review first","draft":"The document category could not be identified reliably. Check the original and provide a clearer or correct fictional file only if needed."}
     if difference:
         text="Check the saved form and document for: "+", ".join(difference)+". "
-        text+="If the document is incorrect, upload the correct fictional replacement. If the form is incorrect, contact the recruiter; do not alter valid evidence."
+        text+="If the document is incorrect, upload the correct test replacement. If the form is incorrect, contact the recruiter; do not alter valid evidence."
         return {"kind":"Replacement candidate","draft":text[:500]}
     if missing:
         text="Review whether these labelled fields are present and relevant: "+", ".join(missing)+". Provide a clearer or appropriate fictional copy only if required after manual inspection."
@@ -98,3 +98,4 @@ def attach_first_review(prior,before,after,reviewed_at,source):
     meta={**meta,"after":copy.deepcopy(after),"reviewed_at":reviewed_at,"source":source}
     updated["phase16"]=meta
     return updated,True
+# PHASE19_INTEGRATION

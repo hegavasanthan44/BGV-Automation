@@ -1,0 +1,152 @@
+"""Explicit metadata selections; no binary content, tokens, form payloads or raw email bodies."""
+from collections import defaultdict
+from datetime import datetime,timezone
+from fastapi import HTTPException
+from sqlalchemy import select
+from backend.models.db_models import VerificationCase as Case
+from backend.models.candidate_models import CandidateSubmission as Sub,CandidateDocument as Doc
+from backend.models.document_review import DocumentReview as Review
+from backend.models.workflow_run import WorkflowRun as Run
+from backend.models.company_policy import CaseCompanyPolicy
+from backend.models.vendor_handoff import VendorHandoff as Handoff,VendorEvent,VendorReport
+from backend.models.closure import ClosureCase as Closure,ClosureEmailCC
+from backend.models.correction import DocumentCorrection as Correction
+from backend.models.email_log import EmailLog as Email
+from backend.models.agent import AgentJob,AgentEnrollment
+from backend.utils.company_policy import metadata
+from backend.utils.case_workspace_policy import make_progress,document_view,correction_view,overview_summary,safe_text,local_time
+from backend.utils.role_email_service import safe_status
+
+LIMIT=200
+CASE_LIMIT=1000
+def rows(db,q):return [dict(r) for r in db.execute(q).mappings()]
+def grouped(values):
+    out=defaultdict(list)
+    for x in values:out[x["case_id"]].append(x)
+    return out
+def one(values):return values[0] if values else None
+
+def case_columns():
+    return select(Case.case_id,Case.candidate_name,Case.bgv_type,Case.vendor_name,Case.overall_status,
+        Case.document_checklist,Case.created_at,CaseCompanyPolicy.snapshot.label("policy")).outerjoin(
+        CaseCompanyPolicy,CaseCompanyPolicy.case_id==Case.case_id)
+def cohort(db,cases):
+    ids=[x["case_id"] for x in cases]
+    if not ids:return {}
+    queries={
+        "subs":select(Sub.case_id,Sub.submitted_at,Sub.updated_at).where(Sub.case_id.in_(ids)),
+        "docs":select(Doc.case_id,Doc.document_id,Doc.document_type,Doc.filename,Doc.uploaded_at).where(Doc.case_id.in_(ids)),
+        "reviews":select(Review.case_id,Review.document_id,Review.reviewed_at).where(Review.case_id.in_(ids)),
+        "runs":select(Run.case_id,Run.run_id,Run.created_at,Run.report["analyzed_documents"].as_integer().label("analyzed"),
+                      Run.report["documents"].label("documents")).where(Run.case_id.in_(ids)).distinct(Run.case_id).order_by(Run.case_id,Run.created_at.desc(),Run.run_id.desc()),
+        "handoffs":select(Handoff.case_id,Handoff.stage,Handoff.fingerprint,Handoff.manifest["workflow_run_id"].astext.label("run_id")).where(Handoff.case_id.in_(ids)),
+        "closures":select(Closure.case_id,Closure.grant_id,Closure.fingerprint,Closure.revoked,Closure.items,
+                    Closure.signed_report_id,Closure.closed_at,Closure.closed_by).where(Closure.case_id.in_(ids)),
+        "active":select(Correction.case_id,Correction.state).where(Correction.case_id.in_(ids),Correction.state=="Requested")}
+    data={k:grouped(rows(db,q)) for k,q in queries.items()}
+    for items in data["runs"].values():
+        for x in items:x["report"]={"analyzed_documents":x.pop("analyzed"),"documents":[{"document_id":y.get("document_id")} for y in (x.pop("documents") or [])]}
+    return data
+
+def identity(c):
+    try:
+        m=metadata(c.get("policy"),c["bgv_type"],c["vendor_name"])
+        ready=m.get("collection_ready",False) and (bool(c.get("policy")) or c["case_id"].startswith("PWC-BGV-"))
+        if c.get("policy"):
+            ready=ready and c["policy"].get("workflow_type")==c["bgv_type"] and c["policy"].get("vendor_name")==c["vendor_name"]
+    except (KeyError,TypeError,ValueError):
+        m={"company_name":"Unknown policy","profile_id":None};ready=False
+    return {"case_id":c["case_id"],"candidate":safe_text(c["candidate_name"],150),"company":safe_text(m["company_name"]),
+            "vendor":safe_text(c["vendor_name"]),"bgv_type":safe_text(c["bgv_type"]),"profile":safe_text(m.get("profile_id")),
+            "registered":local_time(c["created_at"]),"collection_ready":bool(ready)}
+
+def progress(c,d,exact=None):
+    cid=c["case_id"];p=identity(c)
+    values={k:one(d[k][cid]) for k in ("subs","runs","handoffs","closures")}
+    return {**p,**make_progress(c,values["subs"],d["docs"][cid],d["reviews"][cid],values["runs"],
+        values["handoffs"],values["closures"],d["active"][cid],p["collection_ready"],exact)}
+
+def overview(db):
+    cases=rows(db,case_columns().order_by(Case.created_at.desc(),Case.case_id).limit(CASE_LIMIT+1))
+    if len(cases)>CASE_LIMIT:raise HTTPException(422,"More than 1,000 cases. Use the existing filtered monitoring workspace.")
+    d=cohort(db,cases)
+    out=[progress(c,d) for c in cases]
+    return {"generated_at":local_time(datetime.now(timezone.utc)),"summary":overview_summary(out),"cases":out,
+            "scope":"Saved-record overview; open individual case for exact package freshness."}
+
+def detail(db,cid):
+    cases=rows(db,case_columns().where(Case.case_id==cid))
+    if not cases:raise HTTPException(404,"Case not found.")
+    c=cases[0];d=cohort(db,cases)
+    h=one(d["handoffs"][cid]);cl=one(d["closures"][cid]);run=one(d["runs"][cid]);sub=one(d["subs"][cid])
+    exact=False
+    if h:
+        from backend.routes import vendor
+        try:
+            vendor.fresh(db,db.get(Case,cid),db.get(Handoff,cid),h["fingerprint"]);exact=True
+        except HTTPException:pass
+    p=progress(c,d,exact)
+    # Explicit select; never read document binary, access link or entire candidate form.
+    reviews=rows(db,select(Review.document_id,Review.result,Review.reviewed_at).where(Review.case_id==cid))
+    review_by={x["document_id"]:x for x in reviews}
+    items=(cl or {}).get("items") or []
+    item_by={x.get("id"):x for x in items}
+    documents=[document_view(x,review_by.get(x["document_id"]),item_by.get("doc:"+x["document_id"])) for x in d["docs"][cid]]
+    documents.sort(key=lambda x:(x["category"],x["filename"]))
+    vendor_items=[{"kind":safe_text(i.get("kind")),"label":safe_text(i.get("label")),
+                   "status":safe_text(i.get("state")),"comment":safe_text(i.get("comment"))} for i in items]
+    # Legacy tracking is not equivalent to human Passed status.
+    if not items and h:
+        raw=db.scalar(select(Handoff.checks).where(Handoff.case_id==cid)) or []
+        vendor_items=[{"kind":"Legacy check tracking","label":safe_text(i.get("check_name")),
+                       "status":safe_text(i.get("state")),"comment":safe_text(i.get("note"))} for i in raw]
+    corrections=rows(db,select(Correction.request_id,Correction.state,Correction.document_type,Correction.original_filename,
+        Correction.replacement_filename,Correction.created_at,Correction.replaced_at,Correction.reason,Correction.prior_snapshot)
+        .where(Correction.case_id==cid).order_by(Correction.created_at.desc()).limit(LIMIT+1))
+    corrections_truncated=len(corrections)>LIMIT
+    revisions=[correction_view(x) for x in corrections[:LIMIT]]
+    emails=rows(db,select(Email.event,Email.recipient,ClosureEmailCC.cc,Email.subject,Email.status,Email.created_at,Email.updated_at)
+        .outerjoin(ClosureEmailCC,ClosureEmailCC.email_id==Email.email_id).where(Email.case_id==cid).order_by(Email.created_at.desc()).limit(LIMIT+1))
+    email_truncated=len(emails)>LIMIT
+    messages=[{"event":safe_text(x["event"]),"subject":safe_text(x["subject"]),"to":safe_text(x["recipient"]),
+               "cc":safe_text(x["cc"]),"status":safe_text(x["status"]),"created_at":local_time(x["created_at"]),
+               "updated_at":local_time(x["updated_at"])} for x in emails[:LIMIT]]
+    reports=rows(db,select(VendorReport.report_id,VendorReport.filename,VendorReport.sha256,VendorReport.created_at)
+                 .where(VendorReport.case_id==cid).order_by(VendorReport.created_at.desc()).limit(LIMIT+1))
+    report_truncated=len(reports)>LIMIT
+    signed=next((x for x in reports if x["report_id"]==(cl or {}).get("signed_report_id")),None)
+    if not signed and cl and cl.get("signed_report_id"):
+        signed=one(rows(db,select(VendorReport.report_id,VendorReport.filename,VendorReport.sha256,VendorReport.created_at)
+                    .where(VendorReport.case_id==cid,VendorReport.report_id==cl["signed_report_id"])))
+    signed_info=({"filename":safe_text(signed["filename"]),"sha256":safe_text(signed["sha256"]),
+                  "stored_at":local_time(signed["created_at"])} if signed else None)
+    events=[]
+    def add(t,module,event,status="Recorded"):
+        if t:events.append({"time":local_time(t),"module":module,"event":safe_text(event),"status":safe_text(status)})
+    add(c["created_at"],"Recruiter","Case registered")
+    if sub:add(sub.get("submitted_at"),"Candidate","Final submission","Submitted")
+    for x in d["docs"][cid]:add(x["uploaded_at"],"Candidate",x["document_type"],"Uploaded")
+    for x in reviews:add(x["reviewed_at"],"AI review","Current document observation saved","Saved")
+    for x in revisions:
+        add(x["requested_at"],"Correction",x["field"]+" correction requested")
+        add(x["completed_at"],"Correction",x["field"]+" correction received")
+    for x in rows(db,select(Run.created_at,Run.status).where(Run.case_id==cid).order_by(Run.created_at.desc()).limit(LIMIT)):
+        add(x["created_at"],"LangGraph","Workflow report saved",x["status"])
+    for x in rows(db,select(AgentJob.updated_at,AgentJob.action,AgentJob.state).where(AgentJob.case_id==cid).order_by(AgentJob.updated_at.desc()).limit(LIMIT)):
+        add(x["updated_at"],"Agent",x["action"],x["state"])
+    for x in messages:add(x["updated_at"],"Email",x["event"],x["status"])
+    for x in rows(db,select(VendorEvent.created_at,VendorEvent.event).where(VendorEvent.case_id==cid).order_by(VendorEvent.created_at.desc()).limit(LIMIT)):
+        add(x["created_at"],"Vendor",x["event"])
+    for x in reports[:LIMIT]:add(x["created_at"],"Vendor","Report stored")
+    if cl:add(cl.get("closed_at"),"Recruiter","Final closure recorded")
+    events.sort(key=lambda x:x["time"],reverse=True)
+    e=db.get(AgentEnrollment,cid)
+    return {"generated_at":local_time(datetime.now(timezone.utc)),"case":p,
+            "workflow":{"run_id":run["run_id"] if run else None,"saved_at":local_time(run["created_at"]) if run else None},
+            "documents":documents,"vendor_items":vendor_items,"corrections":revisions,"messages":messages,
+            "signed_report":signed_info,"signed_report_record_missing":bool(cl and cl.get("signed_report_id") and not signed),
+            "vendor_stage":h["stage"] if h else "Not prepared","closed_at":local_time((cl or {}).get("closed_at")),
+            "closed_by":safe_text((cl or {}).get("closed_by")),"timeline":events[:LIMIT],
+            "routing_mode":safe_status(db,cid)["mode"],"agent_enrolled":bool(e),"agent_enabled":bool(e and e.enabled),
+            "limits":{"recent_records_per_section":LIMIT,"corrections_truncated":corrections_truncated,"messages_truncated":email_truncated,
+                      "reports_truncated":report_truncated,"timeline_is_partial":True}}

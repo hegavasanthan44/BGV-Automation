@@ -30,7 +30,7 @@ def render_agent_panel():
                 api("POST","/agent/control",json={"enabled":False})
                 st.rerun()
         else:
-            start = st.checkbox("Start automation for enrolled fictional test cases only.")
+            start = st.checkbox("Start automation for enrolled test cases only.")
             if st.button("Start automation", type="primary", disabled=not start):
                 api("POST","/agent/control",json={"enabled":True,"confirm":True})
                 st.rerun()
@@ -65,13 +65,13 @@ def render_agent_panel():
             st.caption("Gemini also requires AGENT_ALLOW_GEMINI=true. Otherwise analysis is local.")
             rem = st.number_input("Minimum reminder delay after invitation (minutes)",min_value=1,max_value=10080,value=1440,step=1,key="agent_delay_"+cid)
             st.caption("One reminder per unchanged missing set. The delay also applies between reminders.")
-            if st.button("Enroll fictional case", type="primary", disabled=not synthetic or (auto_email and (not inbox or (not submitted and not rotate)))):
+            if st.button("Enroll Case for Automation", type="primary", disabled=not synthetic or (auto_email and (not inbox or (not submitted and not rotate)))):
                 api("POST",f"/agent/cases/{cid}/enroll",json={"synthetic_only":synthetic,"auto_email":auto_email,
                       "confirm_test_inbox":inbox,"role_routing":role_routing,"role_inboxes":role_inboxes,"auto_gemini":gemini,"confirm_replace_link":rotate,"reminder_minutes":int(rem)})
                 st.success("Case enrolled. The worker discovers eligible tasks automatically.")
                 st.rerun()
         else:
-            st.info("Create a new fictional case to enroll.")
+            st.info("Register a new test case to enroll.")
         st.subheader("Enrolled cases")
         if enrolled:
             st.dataframe(pd.DataFrame(state["enrollments"]),hide_index=True,use_container_width=True)
@@ -100,3 +100,4 @@ def render_agent_panel():
         st.error(error_message(exc))
 # PHASE12_INTEGRATION
 # PHASE18_INTEGRATION
+# PHASE19_INTEGRATION

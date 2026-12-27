@@ -39,10 +39,10 @@ def render_company_registration(show_invitation, show_checklist):
             left, right = st.columns(2)
             with left:
                 name = st.text_input("Candidate Full Name *")
-                candidate_email = st.text_input("Candidate Email (fictional) *")
+                candidate_email = st.text_input("Candidate Email * (owned test inbox)")
             with right:
-                recruiter_email = st.text_input("Recruiter Email (fictional) *")
-                vendor_email = st.text_input("Vendor Email (fictional) *")
+                recruiter_email = st.text_input("Recruiter Email * (owned test inbox)")
+                vendor_email = st.text_input("Vendor Email * (owned test inbox)")
             confirm = st.checkbox("I confirm all case information and uploads are fictional.")
             submitted = st.form_submit_button("Create BGV Case", type="primary", use_container_width=True)
         if submitted:
@@ -69,3 +69,4 @@ def render_company_registration(show_invitation, show_checklist):
             show_checklist(case["document_checklist"])
     except requests.RequestException as error:
         st.error(error_message(error))
+# PHASE19_INTEGRATION

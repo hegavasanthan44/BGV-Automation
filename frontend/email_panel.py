@@ -30,10 +30,10 @@ def render_email_panel():
 
         cases = get_all_cases()["cases"]
         if not cases:
-            st.info("Create a fictional BGV case first.")
+            st.info("Register a test case first.")
             return
         by_id = {c["case_id"]: c for c in cases}
-        cid = st.selectbox("Select a fictional BGV case", list(by_id),
+        cid = st.selectbox("Select BGV Case", list(by_id),
                           format_func=lambda x: f"{by_id[x]['candidate_name']} | {by_id[x]['bgv_type']} | {x}")
         case = get_case(cid)
         label = st.selectbox("Email template", list(EVENTS), key=f"email_event_{cid}")
@@ -100,3 +100,4 @@ def render_email_panel():
         st.error(error_message(error))
 # PHASE10_INTEGRATION
 # PHASE18_INTEGRATION
+# PHASE19_INTEGRATION
