@@ -9,10 +9,22 @@ from backend.models.closure import ClosureCase
 from backend.models.candidate_models import CandidateSubmission,CandidateDocument
 from backend.models.email_log import EmailLog
 from backend.utils.gmail_service import sending_enabled,token_path
-from backend.utils.role_email_policy import allowed_addresses,validate_routes,route_digest,select_route
+from backend.utils.role_email_policy import allowed_addresses,validate_routes,route_digest,select_route,normalized_routes
 
 def allowlist():
     return allowed_addresses(os.getenv("BGV_ROLE_TEST_INBOXES",""))
+
+def dynamic_enabled():
+    return os.getenv("BGV_DYNAMIC_TEST_RECIPIENTS", "false").strip().lower() == "true"
+
+def stored_routes(payload):
+    values=dict(payload)
+    mode=values.pop("_authorization", None)
+    if mode is None:
+        return validate_routes(values,allowlist())
+    if mode != "case_confirmed_test" or not dynamic_enabled():
+        raise ValueError("Dynamic test routing disabled or invalid; sending blocked.")
+    return normalized_routes(values)
 
 def case_values(case):
     return {key:getattr(case,key+"_email") for key in ("candidate","recruiter","vendor")}
@@ -21,7 +33,7 @@ def get_routes(db,cid):
     row=db.get(RoleEmailRoute,cid)
     if row is None:return None
     case=db.get(VerificationCase,cid)
-    routes=validate_routes(row.routes,allowlist())
+    routes=stored_routes(row.routes)
     if not case or route_digest(routes)!=row.fingerprint or route_digest(case_values(case))!=row.fingerprint:
         raise ValueError("Authorized role inboxes changed; sending blocked. Create a fresh fictional case.")
     return routes
@@ -33,10 +45,12 @@ def bind(db,case,expected):
           or db.scalar(select(CandidateDocument.document_id).where(CandidateDocument.case_id==cid).limit(1))
           or db.scalar(select(EmailLog.email_id).where(EmailLog.case_id==cid).limit(1))):
         raise ValueError("Role routing requires a new untouched case before Phase 10 or any email.")
-    routes=validate_routes(case_values(case),allowlist())
-    if routes!=validate_routes(expected,allowlist()):
+    dynamic=dynamic_enabled()
+    validate=normalized_routes if dynamic else lambda values:validate_routes(values,allowlist())
+    routes=validate(case_values(case))
+    if routes!=validate(expected):
         raise ValueError("Role addresses changed; reload and explicitly confirm all three.")
-    db.add(RoleEmailRoute(case_id=cid,routes=routes,fingerprint=route_digest(routes)))
+    db.add(RoleEmailRoute(case_id=cid,routes={**routes,"_authorization":"case_confirmed_test"} if dynamic else routes,fingerprint=route_digest(routes)))
     return routes["candidate"]
 
 def role_ready(db,e):
@@ -92,3 +106,4 @@ def safe_status(db,cid):
         routes=get_routes(db,cid)
         return {"mode":"role_test" if routes else "legacy_test","routes":routes}
     except ValueError:return {"mode":"role_test_blocked","routes":None}
+# PHASE19_1_DYNAMIC_TEST_ROUTING

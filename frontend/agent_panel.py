@@ -53,11 +53,11 @@ def render_agent_panel():
                 if role_routing:
                     role_inboxes={role:case.get(role+"_email","") for role in ("candidate","recruiter","vendor")}
                     st.dataframe([{"Role":k.title(),"Owned test inbox":v} for k,v in role_inboxes.items()],hide_index=True,use_container_width=True)
-                    st.caption("All three must be distinct and listed in BGV_ROLE_TEST_INBOXES. Role routing is only for untouched fictional cases before enabling Vendor Closure.")
+                    st.caption("All three must be distinct. With dynamic test routing enabled, explicitly authorize these exact registered addresses; otherwise the test allowlist applies. Only untouched synthetic cases before Vendor Closure are eligible.")
                 else:
                     st.write("Configured owned test inbox:",state["recipient"] or "Not configured")
                 st.caption("Gmail enabled: "+str(state["gmail_enabled"])+" · OAuth token found: "+str(state["gmail_token_found"]))
-                inbox = st.checkbox("I control all displayed test inboxes and authorize role-specific test messages." if role_routing else "This inbox belongs to me; authorize these test messages without further clicks.",key="agent_inbox_"+cid+str(role_routing))
+                inbox = st.checkbox("I control all displayed test inboxes or have explicit permission from their owners, and authorize role-specific test messages." if role_routing else "This inbox belongs to me; authorize these test messages without further clicks.",key="agent_inbox_"+cid+str(role_routing))
                 if not submitted:
                     rotate = st.checkbox("This is a new untouched case. Replace its original private link for automatic invitation.",key="agent_rotate_"+cid)
                     st.caption("The old link stops working. Use the new invitation from your own test inbox. No automatic link extension.")
@@ -101,3 +101,4 @@ def render_agent_panel():
 # PHASE12_INTEGRATION
 # PHASE18_INTEGRATION
 # PHASE19_INTEGRATION
+# PHASE19_1_DYNAMIC_TEST_ROUTING
