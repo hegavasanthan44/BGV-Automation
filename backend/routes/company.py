@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.models.db_models import VerificationCase
-from backend.routes.candidate import issue_link
+from backend.utils.auto_registration import register_automation
 from backend.routes.recruiter import serialize_case
 from backend.utils.company_policy_service import active_profiles, profile_for_creation, snapshot_row
 
@@ -22,6 +22,7 @@ class CompanyCaseCreate(BaseModel):
     recruiter_email: EmailStr
     vendor_email: EmailStr
     synthetic_only: bool = False
+    authorize_test_email: bool = False
 
 @router.get("/policies")
 def catalog(db: Session = Depends(get_db)):
@@ -51,11 +52,15 @@ def create_company_case(req: CompanyCaseCreate, db: Session = Depends(get_db)):
         db.add(case)
         db.flush()
         db.add(snapshot_row(case.case_id, policy))
-        invitation = issue_link(db, case.case_id)
         db.flush()
-        response = {"message":"BGV case created successfully", "case":serialize_case(case, db), **invitation}
+        invitation, automation = register_automation(db, case, policy, req.authorize_test_email)
+        db.flush()
+        response = {"message":"BGV case created successfully", "case":serialize_case(case, db), **invitation, "automation": automation}
         db.commit()
         return response
+    except HTTPException:
+        db.rollback()
+        raise
     except SQLAlchemyError:
         db.rollback()
         raise HTTPException(500, "Unable to save company case. Check local backend and database schema; no partial case was saved.")

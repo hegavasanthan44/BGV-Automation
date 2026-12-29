@@ -13,7 +13,7 @@ def call(method, path, binary=False, **kwargs):
     r.raise_for_status()
     return r.content if binary else r.json()
 
-def render_vendor_panel():
+def render_vendor_panel(case_id=None):
     st.header("Vendor Handoff")
     st.caption("Recruiter workspace · Matrix / configured vendor · Manual email process")
     st.warning("Fictional test data only. This module never sends vendor email or contacts Matrix. No official template or verification decision.")
@@ -23,7 +23,9 @@ def render_vendor_panel():
             st.info("Create a fictional case first.")
             return
         by_id = {c["case_id"]: c for c in cases}
-        cid = st.selectbox("BGV case", list(by_id),
+        if case_id is not None and case_id not in by_id:
+            st.info("Case unavailable for this action.");return
+        cid = case_id if case_id is not None else st.selectbox("BGV case", list(by_id),
             format_func=lambda x: f'{by_id[x]["candidate_name"]} | {by_id[x]["bgv_type"]} | {x}', key="vendor_case")
         case = get_case(cid)
         base = f"/vendor/cases/{cid}"

@@ -8,7 +8,7 @@ from api_client import error_message
 BASE = "http://127.0.0.1:8000"
 
 def render_company_registration(show_invitation, show_checklist):
-    st.header("Register New Candidate")
+    st.header("Create BGV case")
     st.caption("Select a client company to load the assigned verification agency and its documented policy.")
     st.warning("Fictional cases and dummy documents only. No actual candidate, recruiter or vendor contact details.")
     try:
@@ -28,7 +28,7 @@ def render_company_registration(show_invitation, show_checklist):
         st.caption("Policy: "+policy["profile_id"]+" · Source: "+policy["source"])
         if not policy["collection_ready"]:
             st.warning("Collection preview only. Dynamic history, final submission and automation unlock in Phase 13.")
-        with st.expander("Company policy and document requirements", expanded=True):
+        with st.expander("Company policy and document requirements", expanded=False):
             for item in policy["requirements"]: st.write("• "+item)
             for note in policy["notes"]: st.caption(note)
             st.markdown("**Document collection checklist**")
@@ -43,7 +43,7 @@ def render_company_registration(show_invitation, show_checklist):
             with right:
                 recruiter_email = st.text_input("Recruiter Email * (owned test inbox)")
                 vendor_email = st.text_input("Vendor Email * (owned test inbox)")
-            confirm = st.checkbox("I confirm all case information and uploads are fictional.")
+            confirm = st.checkbox("I confirm this case and uploads are synthetic, all three distinct test inboxes are authorized, and the agent may automatically send workflow emails to them.")
             submitted = st.form_submit_button("Create BGV Case", type="primary", use_container_width=True)
         if submitted:
             st.session_state.pop("new_case_result", None)
@@ -53,13 +53,26 @@ def render_company_registration(show_invitation, show_checklist):
                 r = staff_post(BASE + "/company/cases", timeout=30, json={
                     "profile_id": policy["profile_id"], "candidate_name": name.strip(),
                     "candidate_email": candidate_email.strip(), "recruiter_email": recruiter_email.strip(),
-                    "vendor_email": vendor_email.strip(), "synthetic_only": confirm})
+                    "vendor_email": vendor_email.strip(), "synthetic_only": confirm, "authorize_test_email": confirm})
                 r.raise_for_status()
                 st.session_state.new_case_result = r.json()
         result = st.session_state.get("new_case_result")
         if result:
             case = result["case"]
             st.success("BGV case created successfully.")
+            automation = result.get("automation",{})
+            if automation.get("enrolled"):
+                if not automation.get("automation_enabled"):
+                    st.warning("Case enrolled. Resume the paused worker once in the sidebar.")
+                elif automation.get("email_ready"):
+                    st.info("Invitation scheduled; the active worker will queue and send it. Check the case activity for Gmail acceptance.")
+                else:
+                    st.warning("AI review is enrolled; email is waiting for authorized Gmail configuration.")
+                st.caption("One-minute demo reminder delay · one per unchanged missing set · maximum three reminders.")
+            if st.button("Open case workspace",key="open_created_case"):
+                st.session_state["open_case_request"]=case["case_id"]
+                st.session_state["nav_request"]="BGV Cases"
+                st.rerun()
             st.write("Created case:", case.get("company_name", "Legacy PwC workflow"), " — ", case["vendor_name"], " — ", case["bgv_type"])
             st.code(case["case_id"], language=None)
             show_invitation(result)

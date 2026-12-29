@@ -29,7 +29,7 @@ def plan(s):
                 tasks.append(("vendor_prepare", s["current_run"]))
     elif s["email_allowed"] and s["managed_link_valid"]:
         tasks.append(("invitation", s["invitation_key"]))
-        if s["invitation_sent_at"] and s["missing"] and (
+        if (s.get("reminder_limit") is None or s.get("reminder_count", 0) < s["reminder_limit"]) and s["invitation_sent_at"] and s["missing"] and (
                 s["now"] >= max(s["invitation_sent_at"], s.get("last_reminder_at") or s["invitation_sent_at"]) + timedelta(minutes=s["reminder_minutes"])):
             tasks.append(("missing_reminder", s["reminder_key"]))
     return tasks

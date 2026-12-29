@@ -132,11 +132,13 @@ def replace_document(db,case,row,r,filename,data):
     hashes=db.scalars(select(CandidateDocument.sha256).where(CandidateDocument.case_id==case.case_id))
     if not replacement_allowed(r.original_sha256,sha,hashes):
         raise HTTPException(409,"Use a different fictional document not already uploaded in this case.")
+    from backend.utils.upload_check_service import check_upload
+    new_id=str(uuid4())
+    check_upload(db,case,r.document_type,name,extension,data,new_id)
     # Preserve the original in correction history; remove only its *current* review and current inventory row.
     rev=db.get(DocumentReview,old.document_id)
     if rev:db.delete(rev);db.flush()
     db.delete(old);db.flush()
-    new_id=str(uuid4())
     db.add(CandidateDocument(document_id=new_id,case_id=case.case_id,document_type=r.document_type,
         filename=name,extension=extension,size_bytes=len(data),sha256=sha,content=data))
     sub=db.get(CandidateSubmission,case.case_id)

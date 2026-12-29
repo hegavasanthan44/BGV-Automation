@@ -88,7 +88,7 @@ def document_view(doc,review,item):
         "reviewed_at":local_time((review or {}).get("reviewed_at")),
         "provider":safe_text(result.get("provider") or "Not analyzed"),"method":safe_text(result.get("extraction_method") or result.get("method") or "Not recorded"),
         "suggested":safe_text(result.get("suggested_type") or "Not analyzed"),"category_observation":summary["category"],
-        "quality":summary["quality"],"matches":summary["text_matches"],"differences":summary["text_differences"],
+        "quality":summary["quality"],"review_version":summary["version"],"matches":summary["text_matches"],"differences":summary["text_differences"],
         "not_comparable":summary["not_comparable"],"has_review":summary["available"],
         "vendor_state":safe_text((item or {}).get("state") or "Not assigned"),"fields":rows,
         "manual_inspection":bool(summary["available"])}

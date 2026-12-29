@@ -15,10 +15,14 @@ from backend.models.candidate_models import (
     CandidateAccess, CandidateSubmission, CandidateDocument
 )
 from backend.models.candidate_form import CandidateForm
+from backend.models.upload_check import UploadCheck, CandidateActivity
+from backend.utils.upload_check_service import check_upload
 from backend.utils.candidate_security import (
     new_token, token_digest, validate_upload, allowed_documents,
     missing_documents, MAX_BYTES, MAX_FILES
 )
+
+from backend.utils.bgv_pdf_service import sync_form, downloads, applies, managed, rows, generated_id
 
 router = APIRouter(prefix="/candidate", tags=["Candidate"])
 bearer = HTTPBearer(auto_error=False)
@@ -30,9 +34,9 @@ def now():
     return datetime.now(timezone.utc)
 
 
-def issue_link(db, case_id):
+def issue_link(db, case_id, token=None):
     """Call in transaction with the case locked, or while creating a new case."""
-    token = new_token()
+    token = token or new_token()
     expiry = now() + timedelta(days=LINK_DAYS)
     access = db.get(CandidateAccess, case_id)
     if access is None:
@@ -80,6 +84,14 @@ def documents_for_case(db, case_id):
 def submission_summary(db, case):
     form = db.get(CandidateSubmission, case.case_id)
     docs = documents_for_case(db, case.case_id)
+    checks = db.scalars(select(UploadCheck).where(UploadCheck.case_id == case.case_id,
+        UploadCheck.document_id.is_not(None)).order_by(UploadCheck.created_at)).all()
+    by_id = {x.document_id:x for x in checks}
+    for doc in docs:
+        check = by_id.get(doc["document_id"])
+        generated = doc["document_type"]=="BGV Form" and doc["document_id"]==generated_id(case)
+        doc["upload_check"] = check.outcome if check else ("System generated" if generated else "Not checked at upload")
+        doc["detected_category"] = check.detected if check else ("BGV Form" if generated else "—")
     received = {doc["document_type"] for doc in docs}
     access = db.get(CandidateAccess, case.case_id)
     return {
@@ -112,6 +124,7 @@ def portal(credentials: HTTPAuthorizationCredentials = Depends(bearer),
         **case_metadata(db, case),
         "document_checklist": case.document_checklist,
         "form_data": form.form_data if form else None,
+        "sample_pdf_downloads": downloads(db,case),
         **submission_summary(db, case)
     }
 
@@ -133,7 +146,9 @@ def save_form(form: CandidateForm,
         submission = CandidateSubmission(case_id=case.case_id)
         db.add(submission)
     submission.form_data = values
+    sync_form(db,case,values)
     submission.updated_at = now()
+    db.add(CandidateActivity(activity_id=str(uuid4()),case_id=case.case_id))
     db.commit()
     return {"message": "Candidate form saved."}
 
@@ -150,6 +165,8 @@ def upload_document(
         ensure_editable(db, case.case_id)
         if document_type not in allowed_documents(case.document_checklist):
             raise HTTPException(400, "Document type is not in this case checklist.")
+        if applies(case) and document_type == "BGV Form" and any(managed(d,case) for d in rows(db,case)):
+            raise HTTPException(409,"System-generated form is already attached; edit the digital form instead.")
         docs = documents_for_case(db, case.case_id)
         if len(docs) >= MAX_FILES:
             raise HTTPException(400, "Maximum 40 documents per case.")
@@ -174,13 +191,14 @@ def upload_document(
         if other_type:
             raise HTTPException(409, "This exact file is already uploaded under another type.")
         doc_id = str(uuid4())
+        observation = check_upload(db,case,document_type,filename,extension,data,doc_id)
         db.add(CandidateDocument(
             document_id=doc_id, case_id=case.case_id, document_type=document_type,
             filename=filename, extension=extension, size_bytes=len(data),
             sha256=digest, content=data
         ))
         db.commit()
-        return {"message": "Document received.", "document_id": doc_id}
+        return {"message": "Document received.", "document_id": doc_id, "upload_check": observation}
     finally:
         file.file.close()
 
@@ -197,6 +215,8 @@ def remove_document(document_id: str,
     ))
     if document is None:
         raise HTTPException(404, "Document not found.")
+    if applies(case) and managed(document,case):
+        raise HTTPException(409,"Edit the digital form instead of removing its generated PDF.")
     db.delete(document)
     db.commit()
     return {"message": "Document removed."}
@@ -225,3 +245,4 @@ def finalize_submission(
     return {"message": "Submission received. Awaiting AI and human review."}
 # PHASE12_INTEGRATION
 # PHASE13_INTEGRATION
+# PHASE19_2_INTEGRATION

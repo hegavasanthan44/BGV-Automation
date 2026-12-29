@@ -25,7 +25,7 @@ from backend.models.role_email import RoleEmailRoute
 SECRET = Path(__file__).resolve().parents[2] / "secrets" / "agent_link.key"
 
 def get_control(db):
-    db.execute(insert(AgentControl).values(id=1, enabled=False).on_conflict_do_nothing(index_elements=["id"]))
+    db.execute(insert(AgentControl).values(id=1, enabled=True).on_conflict_do_nothing(index_elements=["id"]))
     return db.get(AgentControl, 1)
 
 def configured_recipient():
@@ -102,7 +102,10 @@ def snapshot(db, enrollment):
             .order_by(EmailLog.created_at.desc()).limit(1))
     if current and allowed:
         review_key = email_key(cid, "review_notice", roles.expected_recipient(db,enrollment,"review_notice"), review=latest.report)
-    state = {"enabled": enrollment.enabled, "handed_off": handed, "submitted": submitted,
+    reminder_count = len(db.scalars(select(EmailLog.email_id).where(EmailLog.case_id == cid,
+        EmailLog.event == "missing_reminder", EmailLog.status == "Sent")).all()) if link else 0
+    state = {"reminder_count": reminder_count, "reminder_limit": 3 if enrollment.reminder_minutes == 1 else None,
+             "enabled": enrollment.enabled, "handed_off": handed, "submitted": submitted,
              "current_run": latest.run_id if current else None,
              "workflow_context": [str(sub.submitted_at) if submitted else "", ids,
                                   latest.run_id if latest else None,

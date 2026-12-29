@@ -86,8 +86,10 @@ st.progress(done / total, text=f"{done} of {total} required collection steps com
 
 if "candidate_notice" in st.session_state:
     st.success(st.session_state.pop("candidate_notice"))
+if "candidate_upload_warning" in st.session_state:
+    st.warning(st.session_state.pop("candidate_upload_warning"))
 if submitted:
-    st.success("Your submission has been received and is awaiting AI and human review.")
+    st.success("Your submission is received. The enrolled background agent will run document review automatically when active.")
     st.info("This is not a verification result. Contact your recruiter for corrections.")
 
 section = st.radio(
@@ -162,6 +164,9 @@ if section == "BGV Form":
                     st.error(error_message(error))
 
 elif section == "Documents":
+    from bgv_pdf_panel import render as render_sample_pdfs
+    render_sample_pdfs(st, portal)
+
     st.subheader("Document Checklist")
     if portal.get("form_schema")=="adobe-v1" and not saved:
         st.info("Save the structured form first to generate employment evidence slots.");
@@ -173,7 +178,7 @@ elif section == "Documents":
     ]
     if rows:
         st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
-    st.caption("Received means a file was uploaded, not that the document was verified.")
+    st.caption("Upload checks compare the filename and extracted text. A category match is not a verification result. Uncertain documents need staff review.")
     if conditional:
         st.info("Conditional requirements will be reviewed by the recruiter. Upload any that apply.")
     if not submitted:
@@ -190,15 +195,20 @@ elif section == "Documents":
                     if uploaded.size > 10 * 1024 * 1024:
                         st.error("Maximum file size is 10 MB.")
                     else:
-                        upload_candidate_document(token, document_type, uploaded)
-                        st.session_state.candidate_notice = "Document uploaded."
+                        with st.spinner("Reading document text and checking category…"):
+                            result = upload_candidate_document(token, document_type, uploaded)
+                        check = result.get("upload_check",{})
+                        if check.get("outcome") in ("Review required","Filename warning"):
+                            st.session_state.candidate_upload_warning = check["message"]
+                        else:
+                            st.session_state.candidate_notice = check.get("message","Document uploaded.")
                         st.session_state.candidate_upload_counter = upload_counter + 1
                         st.rerun()
                 except requests.RequestException as error:
                     st.error(error_message(error))
     if documents:
         st.subheader("Uploaded Files")
-        st.dataframe(pd.DataFrame(documents)[["document_type", "filename", "size_bytes"]],
+        st.dataframe(pd.DataFrame(documents)[["document_type", "filename", "upload_check", "detected_category"]],
                      hide_index=True, use_container_width=True)
         if not submitted:
             docs_by_id = {doc["document_id"]: doc for doc in documents}
@@ -244,3 +254,4 @@ st.caption("Test environment · Document collection is not verification")
 # PHASE12_INTEGRATION
 # PHASE13_INTEGRATION
 # PHASE19_INTEGRATION
+# PHASE19_2_INTEGRATION

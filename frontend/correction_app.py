@@ -22,7 +22,7 @@ if "correction_token" not in st.session_state:
     st.stop()
 def call(method,path,**kwargs):
     r=requests.request(method,BASE+path,headers={"Authorization":"Bearer "+st.session_state["correction_token"]},
-                       allow_redirects=False,timeout=45,**kwargs)
+                       allow_redirects=False,timeout=150,**kwargs)
     if not 200<=r.status_code<300:
         try:detail=r.json().get("detail","Request blocked.")
         except Exception:detail="Request blocked."

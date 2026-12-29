@@ -7,7 +7,7 @@ from staff_auth import staff_get,staff_post
 from api_client import get_all_cases,error_message
 BASE="http://127.0.0.1:8000"
 
-def render_correction_panel():
+def render_correction_panel(case_id=None):
     st.header("Document Corrections")
     st.caption("Targeted correction · Fresh review and approval · Test environment")
     st.warning("Use owned test inboxes and synthetic documents only. Recruiter authorization is required.")
@@ -15,7 +15,9 @@ def render_correction_panel():
         cases=get_all_cases()["cases"]
         if not cases:st.info("Create a case first.");return
         names={c["case_id"]:c for c in cases}
-        cid=st.selectbox("Select case",list(names),format_func=lambda x:f"{names[x]['candidate_name']} | {names[x]['bgv_type']} | {x}",key="p11_case")
+        if case_id is not None and case_id not in names:
+            st.info("Case unavailable for this action.");return
+        cid = case_id if case_id is not None else st.selectbox("Select case",list(names),format_func=lambda x:f"{names[x]['candidate_name']} | {names[x]['bgv_type']} | {x}",key="p11_case")
         st.button("Refresh correction state")
         path=BASE+"/corrections/cases/"+cid
         res=staff_get(path,timeout=30);res.raise_for_status();p=res.json()

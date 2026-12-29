@@ -4,10 +4,10 @@ import requests
 BASE_URL = "http://127.0.0.1:8000"
 
 
-def request_json(method, path, token=None, **kwargs):
+def request_json(method, path, token=None, timeout=30, **kwargs):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     response = staff_request(
-        method, BASE_URL + path, headers=headers, timeout=30, **kwargs
+        method, BASE_URL + path, headers=headers, timeout=timeout, **kwargs
     )
     response.raise_for_status()
     return response.json()
@@ -43,7 +43,7 @@ def save_candidate_form(token, data):
 
 def upload_candidate_document(token, document_type, uploaded_file):
     return request_json(
-        "POST", "/candidate/documents", token,
+        "POST", "/candidate/documents", token, timeout=150,
         data={"document_type": document_type},
         files={"file": (uploaded_file.name, uploaded_file.getvalue(), uploaded_file.type)}
     )

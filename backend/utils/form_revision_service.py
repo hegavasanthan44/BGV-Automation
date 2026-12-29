@@ -15,6 +15,8 @@ from backend.utils.correction_policy import correction_token,digest_token,may_re
 from backend.utils.discrepancy_policy import summarize_review,compare_snapshots
 from backend.utils.form_revision_policy import LABELS,form_bytes,digest,read_field,revise,options
 
+from backend.utils.bgv_pdf_service import sync_form
+
 KIND="Form field correction"
 def is_form(r):
     return bool((r.prior_snapshot or {}).get("phase17"))
@@ -91,6 +93,8 @@ def submit_form(db,case,row,r,value):
     for x in old:db.delete(db.get(DocumentReview,x["document_id"]))
     sub.form_data=updated;sub.updated_at=now()
     meta={**meta,"new_value":read_field(updated,meta["field"]),"new_form_digest":digest(updated),"revised_form":updated}
+    prior_pdf=sync_form(db,case,updated,revision=True)
+    if prior_pdf is not None:meta["prior_generated_pdf"]=prior_pdf
     r.prior_snapshot={**r.prior_snapshot,"phase17":meta}
     r.state="Replaced";r.replaced_at=now()
     # Reset current grant, never restore old access or vendor results.
@@ -127,3 +131,4 @@ def history(r):
     m=r.prior_snapshot["phase17"]
     return {"field":LABELS[m["field"]],"old_value":m["old_value"],"new_value":m.get("new_value"),
             "first_run":m.get("first_run"),"first_run_at":m.get("first_run_at"),"comparisons":m.get("comparisons",[])}
+# PHASE19_2_INTEGRATION

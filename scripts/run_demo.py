@@ -113,7 +113,7 @@ class Demo:
             deadline=time.monotonic()+3
             while time.monotonic()<deadline:
                 self.assert_running();time.sleep(.25)
-            print("Worker running; verify the dashboard heartbeat and enable automation separately.",flush=True)
+            print("Worker running; check the sidebar heartbeat. Resume once if automation was previously paused.",flush=True)
             return
         deadline=time.monotonic()+timeout
         while time.monotonic()<deadline:

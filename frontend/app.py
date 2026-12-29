@@ -1,181 +1,113 @@
+"""Recruiter workspace with four destinations; sensitive actions remain case-scoped."""
 import streamlit as st
-from vendor_panel import render_vendor_panel
-from email_panel import render_email_panel
-import pandas as pd
-from agent_panel import render_agent_panel
-from monitoring_panel import render_monitoring_panel
 import requests
-from api_client import (
-    check_backend, create_case, get_all_cases, get_case, regenerate_link, error_message
-)
+from api_client import check_backend, error_message, get_case, regenerate_link
+from staff_auth import require_staff, staff_get, staff_post
+from case_workspace import render_case_workspace, render_dashboard
+from company_panel import render_company_registration
+from monitoring_panel import render_monitoring_panel
 
-st.set_page_config(page_title="Multi-Company BGV Automation", page_icon="🛡️", layout="wide")
-
-# PHASE9_STAFF_GATE
-from staff_auth import require_staff
-require_staff(("admin", "recruiter"))
+st.set_page_config(page_title="BGV Operations", page_icon="🛡️", layout="wide")
+require_staff(("admin","recruiter"))
 st.markdown("""
 <style>
-.block-container {padding-top: 2.5rem; max-width: 1400px;}
-[data-testid="stSidebar"] {border-right: 1px solid #CBD5E1;}
-[data-testid="stMetric"] {
-    border: 1px solid #CBD5E1; border-left: 5px solid #2563EB;
-    padding: 18px; border-radius: 12px; background: #FFFFFF;
-}
-[data-testid="stForm"] {border: 1px solid #94A3B8; border-radius: 12px; padding: 20px; background: #FFFFFF;}
-[data-testid="stWidgetLabel"] p {font-weight: 600;}
-[data-testid="stTextInput"] div[data-baseweb="input"],
-[data-baseweb="select"] > div {border: 1px solid #94A3B8; border-radius: 8px;}
+.block-container {padding-top:2.3rem;max-width:1460px;padding-left:2.4rem;padding-right:2.4rem}
+[data-testid="stSidebar"] {border-right:1px solid #d8e1eb}
+[data-testid="stSidebar"] [data-testid="stRadio"] [role="radiogroup"] {gap:5px}
+[data-testid="stSidebar"] [data-testid="stRadio"] label {padding:8px 10px;border-radius:8px}
+[data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) {background:#dbeafe;color:#133c69}
+[data-testid="stMetric"] {border:1px solid #dce5ef;border-radius:13px;padding:17px 19px;background:#fff;box-shadow:0 2px 6px #162c4610}
+[data-testid="stMetricValue"] {font-size:1.9rem;font-weight:700;color:#18394f}
+[data-testid="stForm"] {border:1px solid #dce5ef;border-radius:14px;padding:22px;background:#fff}
+[data-testid="stWidgetLabel"] p {font-weight:600;color:#25465d}
+[data-testid="stDataFrame"] {border-radius:10px}
+h1,h2,h3 {letter-spacing:-.035em;color:#17324a}
+.stButton button[kind="primary"] {border-radius:8px;font-weight:650}
 </style>
-""", unsafe_allow_html=True)
+""",unsafe_allow_html=True)
 
+API="http://127.0.0.1:8000"
 
 def show_invitation(invitation):
-    st.success("Candidate access link generated.")
-    st.caption("Copy the link now. It opens the localhost candidate portal and expires in 7 days.")
-    st.code(invitation["candidate_link"], language=None)
-    st.write("Expires (UTC):", invitation["expires_at"])
-    st.warning("Keep this link private. Anyone holding it can access this candidate's prototype portal.")
-
+    with st.expander("Private candidate access link",expanded=True):
+        st.caption("Localhost link · expires in 7 days · keep private.")
+        st.code(invitation["candidate_link"],language=None)
+        st.write("Expires:",invitation["expires_at"])
 
 def show_checklist(checklist):
-    for category in ("mandatory", "optional", "conditional"):
-        items = checklist.get(category, [])
-        if items:
-            st.markdown("**" + category.title() + "**")
-            for item in items:
-                st.write("• " + item)
+    for name in ("mandatory","optional","conditional"):
+        if checklist.get(name):
+            st.markdown("**"+name.title()+"**")
+            for item in checklist[name]:st.write("• "+item)
 
+def agent_status():
+    r=staff_get(API+"/agent/status",timeout=20)
+    r.raise_for_status()
+    return r.json()
 
-with st.sidebar:
-    st.title("🛡️ BGV Automation")
-    page = st.radio("Navigation", ["Dashboard", "Create BGV Case", "View BGV Cases","Email Communication","Vendor Handoff","Autonomous Agent","Monitoring & Reports", "Vendor Closure", "Document Corrections"])
-    st.divider()
+def change_agent(enabled):
+    r=staff_post(API+"/agent/control",json={"enabled":enabled,"confirm":enabled},timeout=20)
+    r.raise_for_status()
+    st.rerun()
+
+@st.fragment(run_every="10s")
+def render_agent_status():
     try:
-        health = check_backend()
-        if health.get("database") == "Connected":
-            st.success("Backend & Database Connected")
+        health=check_backend()
+        state=agent_status()
+        if health.get("database")=="Connected":st.caption("●  Database connected")
+        if state["enabled"] and state["worker_recent"]:
+            st.success("Automation active")
+        elif not state["enabled"]:
+            st.warning("Automation paused")
         else:
-            st.warning("Backend available")
+            st.warning("Worker not recently seen")
+        st.caption("Heartbeat: "+str(state.get("heartbeat") or "None"))
+        a,b=st.columns(2)
+        a.metric("Jobs done",state["counts"].get("Succeeded",0))
+        b.metric("Attention",state["counts"].get("Needs review",0)+state["counts"].get("Failed",0))
+        st.caption("Gmail: "+("Ready" if state["gmail_enabled"] and state["gmail_token_found"] else "Not configured"))
+        with st.expander("Automation controls"):
+            if state["enabled"]:
+                if st.button("Pause worker",key="global_pause"):change_agent(False)
+            else:
+                if st.button("Resume authorized test automation",key="global_resume",type="primary"):
+                    change_agent(True)
+            st.caption("Resuming processes previously authorized test cases. Pausing does not cancel in-flight calls.")
     except requests.RequestException:
-        st.error("Backend disconnected")
-    st.caption("Test environment · Local application")
+        st.error("Backend / worker status unavailable")
 
-st.title("Multi-Company BGV Automation Agent")
-st.caption("Recruiter Management Portal")
-st.divider()
+if st.session_state.get("nav_request"):
+    st.session_state["main_navigation"]=st.session_state.pop("nav_request")
+with st.sidebar:
+    st.title("BGV Operations")
+    st.caption("Recruiter workspace")
+    page=st.radio("Navigation",["Dashboard","Create BGV Case","BGV Cases","Monitoring & Reports"],
+                  key="main_navigation",label_visibility="collapsed")
+    st.divider()
+    st.subheader("Agent status")
+    st.button("Refresh workspace",key="global_refresh",use_container_width=True)
+    render_agent_status()
+    st.caption("Local test environment")
 
+st.caption("BACKGROUND VERIFICATION / RECRUITMENT")
 try:
-    if page == "Email Communication":
-        render_email_panel()
-        
-    elif page == "Vendor Handoff":
-        render_vendor_panel()
-    
-    elif page == "Autonomous Agent":
-        render_agent_panel()
-
-    elif page == "Monitoring & Reports":
-        render_monitoring_panel()
-
-    elif page == "Dashboard":
-        from case_workspace import render_case_workspace
+    if page=="Dashboard":
+        render_dashboard()
+    elif page=="Create BGV Case":
+        render_company_registration(show_invitation,show_checklist)
+    elif page=="BGV Cases":
         render_case_workspace()
-
-    elif page == "Create BGV Case":
-        from company_panel import render_company_registration
-        render_company_registration(show_invitation, show_checklist)
-
-    elif page == "Document Corrections":
-        from correction_panel import render_correction_panel
-        render_correction_panel()
-
-    elif page == "Vendor Closure":
-        from closure_panel import render_closure_panel
-        render_closure_panel()
-
-    elif page == "View BGV Cases":
-        st.header("Registered BGV Cases")
-        cases = get_all_cases()["cases"]
-        if not cases:
-            st.info("No registered candidates.")
-        else:
-            df = pd.DataFrame(cases)
-            left, right = st.columns(2)
-            search = left.text_input("Search by name, email or Case ID")
-            type_filter = right.selectbox("Filter BGV Type", ["All"] + sorted(df["bgv_type"].unique().tolist()))
-            company_filter = st.selectbox("Filter company", ["All"] + sorted(df["company_name"].unique().tolist()), key="p12_company_filter")
-            if search:
-                mask = pd.Series(False, index=df.index)
-                for column in ("candidate_name", "candidate_email", "case_id"):
-                    mask |= df[column].str.contains(search, case=False, regex=False, na=False)
-                df = df[mask]
-            if type_filter != "All":
-                df = df[df["bgv_type"] == type_filter]
-            if company_filter != "All":
-                df = df[df["company_name"] == company_filter]
-            st.write(f"Showing {len(df)} of {len(cases)} cases")
-            st.dataframe(df[["case_id", "candidate_name", "company_name", "vendor_name", "candidate_email", "bgv_type",
-                             "overall_status", "created_at"]], hide_index=True, use_container_width=True)
-            if not df.empty:
-                names = dict(zip(df.case_id, df.candidate_name))
-                selected = st.selectbox("Select a candidate", list(names), format_func=lambda i: f"{names[i]} | {i}")
-                case = get_case(selected)
-                st.subheader("Case Details")
-                st.write("Company:", case.get("company_name", "Legacy PwC workflow"))
-                st.caption("Policy: " + str(case.get("profile_id") or "Legacy checklist retained"))
-                if not case.get("collection_ready", True):
-                    st.warning("Collection preview only; Phase 13 required for final submission.")
-                left, right = st.columns(2)
-                for column, labels in ((left, ("candidate_name", "candidate_email", "bgv_type")),
-                                       (right, ("vendor_name", "document_status", "overall_status"))):
-                    for key in labels:
-                        column.write(key.replace("_", " ").title() + ":")
-                        column.text(str(case[key]))
-                st.subheader("Verification Checklist")
-                st.dataframe(pd.DataFrame(case["verification_checklist"]), hide_index=True,
-                             use_container_width=True)
-                st.subheader("Document Checklist")
-                show_checklist(case["document_checklist"])
-                summary = case["candidate_submission"]
-                st.subheader("Candidate Submission")
-                left, right = st.columns(2)
-                left.metric("Form", "Saved" if summary["form_saved"] else "Pending")
-                right.metric("Files Received", len(summary["documents"]))
-                st.write("Final submission:", "Received" if summary["submitted"] else "Pending")
-                if summary["submitted_at"]:
-                    st.write("Submitted (UTC):", summary["submitted_at"])
-                if summary["missing_mandatory"]:
-                    st.warning("Missing mandatory documents: " + ", ".join(summary["missing_mandatory"]))
-                else:
-                    st.success("All mandatory document categories have received a file.")
-                if summary["documents"]:
-                    st.dataframe(pd.DataFrame(summary["documents"])[["document_type", "filename",
-                                 "size_bytes", "uploaded_at"]], hide_index=True, use_container_width=True)
-                if summary["conditional_for_review"]:
-                    st.info("Conditional documents still require applicability review.")
-                st.caption("Generate a link for an existing case or rotate an expired/lost link.")
-                if summary["link_expires_at"]:
-                    st.write("Current link expiry (UTC):", summary["link_expires_at"])
-                if st.button("Generate / Replace Candidate Link", type="primary"):
-                    st.session_state.pop("rotated_link", None)
-                    st.session_state.rotated_link = {
-                        "case_id": selected, **regenerate_link(selected)
-                    }
-                    # Never continue showing a previous link for this same case.
-                    previous = st.session_state.get("new_case_result")
-                    if previous and previous["case"]["case_id"] == selected:
-                        st.session_state.pop("new_case_result", None)
-                rotated = st.session_state.get("rotated_link")
-                if rotated and rotated["case_id"] == selected:
-                    show_invitation(rotated)
-                    st.info("The previous candidate link is no longer valid.")
-
-except requests.RequestException as error:
-    st.error(error_message(error))
-
+    else:
+        render_monitoring_panel()
+        with st.expander("Advanced / legacy automation controls"):
+            if st.checkbox("Open legacy controls",key="legacy_agent_controls"):
+                from agent_panel import render_agent_panel
+                render_agent_panel()
+except requests.RequestException as exc:
+    st.error(error_message(exc))
 st.divider()
-st.caption("Test environment · Authorized users")
+st.caption("Authorized staff · Local test environment")
 # PHASE10_INTEGRATION
 # PHASE11_INTEGRATION
 # PHASE12_INTEGRATION

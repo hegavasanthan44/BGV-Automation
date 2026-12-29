@@ -14,7 +14,7 @@ def api(method, path, **kwargs):
     r.raise_for_status()
     return r.json()
 
-def render_email_panel():
+def render_email_panel(case_id=None):
     st.header("Email Communication")
     st.warning("Test mode only. Legacy cases use the original test inbox. Role-enrolled cases use the immutable owned test role addresses.")
     try:
@@ -24,7 +24,7 @@ def render_email_panel():
         c2.metric("OAuth token", "Found" if config["token_file_exists"] else "Missing")
         c3.metric("Recipient mode", "Test only")
         st.write("Configured test inbox:", config.get("test_recipient") or "Not configured")
-        if not config.get("test_recipient"):
+        if not config.get("test_recipient") and case_id is None:
             st.info("Set GMAIL_TEST_RECIPIENT in .env to your own test inbox, then restart FastAPI.")
             return
 
@@ -33,7 +33,9 @@ def render_email_panel():
             st.info("Register a test case first.")
             return
         by_id = {c["case_id"]: c for c in cases}
-        cid = st.selectbox("Select BGV Case", list(by_id),
+        if case_id is not None and case_id not in by_id:
+            st.info("Case unavailable for this action.");return
+        cid = case_id if case_id is not None else st.selectbox("Select BGV Case", list(by_id),
                           format_func=lambda x: f"{by_id[x]['candidate_name']} | {by_id[x]['bgv_type']} | {x}")
         case = get_case(cid)
         label = st.selectbox("Email template", list(EVENTS), key=f"email_event_{cid}")

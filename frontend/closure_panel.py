@@ -15,7 +15,7 @@ def action(path,payload):
     api(path,payload)
     st.rerun()
 
-def render_closure_panel():
+def render_closure_panel(case_id=None):
     st.header("Vendor Closure")
     st.caption("Vendor verification, report collection and recruiter closure · Test environment")
     st.warning("Only synthetic cases and owned test inboxes. Never enter actual employee/vendor information or use a real Matrix address.")
@@ -26,7 +26,9 @@ def render_closure_panel():
         names={c["case_id"]:c for c in cases if c.get("collection_ready", True)}
         if not names:
             st.info("No case ready for vendor closure. Company preview cases require Phase 13.");return
-        cid=st.selectbox("Case",list(names),format_func=lambda c:f"{names[c]['candidate_name']} | {names[c]['bgv_type']} | {c}",key="p10_case")
+        if case_id is not None and case_id not in names:
+            st.info("Case unavailable for this action.");return
+        cid = case_id if case_id is not None else st.selectbox("Case",list(names),format_func=lambda c:f"{names[c]['candidate_name']} | {names[c]['bgv_type']} | {c}",key="p10_case")
         path="/closure/cases/"+cid
         st.button("Refresh latest state",key="p10_refresh")
         p=api(path)

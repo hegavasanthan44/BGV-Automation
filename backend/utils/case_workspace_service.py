@@ -13,9 +13,11 @@ from backend.models.closure import ClosureCase as Closure,ClosureEmailCC
 from backend.models.correction import DocumentCorrection as Correction
 from backend.models.email_log import EmailLog as Email
 from backend.models.agent import AgentJob,AgentEnrollment
+from backend.models.upload_check import UploadCheck,CandidateActivity
 from backend.utils.company_policy import metadata
 from backend.utils.case_workspace_policy import make_progress,document_view,correction_view,overview_summary,safe_text,local_time
 from backend.utils.role_email_service import safe_status
+from backend.utils.ai_review_colours import checklist_rows,colour_counts
 
 LIMIT=200
 CASE_LIMIT=1000
@@ -86,13 +88,27 @@ def detail(db,cid):
             vendor.fresh(db,db.get(Case,cid),db.get(Handoff,cid),h["fingerprint"]);exact=True
         except HTTPException:pass
     p=progress(c,d,exact)
+    p["form_saved"]=bool(sub)
     # Explicit select; never read document binary, access link or entire candidate form.
     reviews=rows(db,select(Review.document_id,Review.result,Review.reviewed_at).where(Review.case_id==cid))
     review_by={x["document_id"]:x for x in reviews}
     items=(cl or {}).get("items") or []
     item_by={x.get("id"):x for x in items}
     documents=[document_view(x,review_by.get(x["document_id"]),item_by.get("doc:"+x["document_id"])) for x in d["docs"][cid]]
+    upload_checks=rows(db,select(UploadCheck.document_id,UploadCheck.expected,UploadCheck.detected,
+        UploadCheck.filename_hint,UploadCheck.outcome,UploadCheck.created_at).where(UploadCheck.case_id==cid)
+        .order_by(UploadCheck.created_at.desc()).limit(LIMIT))
+    check_by={x["document_id"]:x for x in reversed(upload_checks) if x["document_id"]}
+    for doc in documents:
+        check=check_by.get(doc["document_id"])
+        doc["upload_check"]=check["outcome"] if check else "Not checked at upload"
+        doc["upload_detected"]=check["detected"] if check else "—"
+        doc["filename_hint"]=check["filename_hint"] if check else "—"
     documents.sort(key=lambda x:(x["category"],x["filename"]))
+    raw_checklist=c["document_checklist"] if isinstance(c["document_checklist"],dict) else {}
+    checklist={k:[safe_text(label) for label in raw_checklist[k] if isinstance(label,str)]
+               if isinstance(raw_checklist.get(k),list) else [] for k in ("mandatory","conditional","optional")}
+    ai_rows=checklist_rows(checklist,documents,p["workflow_current"],p["package_current"],upload_checks)
     vendor_items=[{"kind":safe_text(i.get("kind")),"label":safe_text(i.get("label")),
                    "status":safe_text(i.get("state")),"comment":safe_text(i.get("comment"))} for i in items]
     # Legacy tracking is not equivalent to human Passed status.
@@ -124,7 +140,15 @@ def detail(db,cid):
     def add(t,module,event,status="Recorded"):
         if t:events.append({"time":local_time(t),"module":module,"event":safe_text(event),"status":safe_text(status)})
     add(c["created_at"],"Recruiter","Case registered")
-    if sub:add(sub.get("submitted_at"),"Candidate","Final submission","Submitted")
+    if sub:
+        add(sub.get("submitted_at"),"Candidate","Final submission","Submitted")
+    form_events=rows(db,select(CandidateActivity.created_at).where(CandidateActivity.case_id==cid)
+        .order_by(CandidateActivity.created_at.desc()).limit(LIMIT))
+    for event in form_events:add(event["created_at"],"Candidate","Digital form saved","Saved")
+    if sub and not form_events and not sub.get("submitted_at"):
+        add(sub.get("updated_at"),"Candidate","Digital form saved","Saved")
+    for check in upload_checks:
+        add(check["created_at"],"Upload check",check["expected"]+" → "+check["detected"],check["outcome"])
     for x in d["docs"][cid]:add(x["uploaded_at"],"Candidate",x["document_type"],"Uploaded")
     for x in reviews:add(x["reviewed_at"],"AI review","Current document observation saved","Saved")
     for x in revisions:
@@ -132,7 +156,9 @@ def detail(db,cid):
         add(x["completed_at"],"Correction",x["field"]+" correction received")
     for x in rows(db,select(Run.created_at,Run.status).where(Run.case_id==cid).order_by(Run.created_at.desc()).limit(LIMIT)):
         add(x["created_at"],"LangGraph","Workflow report saved",x["status"])
-    for x in rows(db,select(AgentJob.updated_at,AgentJob.action,AgentJob.state).where(AgentJob.case_id==cid).order_by(AgentJob.updated_at.desc()).limit(LIMIT)):
+    jobs=rows(db,select(AgentJob.updated_at,AgentJob.action,AgentJob.state,AgentJob.detail,AgentJob.attempts)
+             .where(AgentJob.case_id==cid).order_by(AgentJob.updated_at.desc()).limit(LIMIT))
+    for x in jobs:
         add(x["updated_at"],"Agent",x["action"],x["state"])
     for x in messages:add(x["updated_at"],"Email",x["event"],x["status"])
     for x in rows(db,select(VendorEvent.created_at,VendorEvent.event).where(VendorEvent.case_id==cid).order_by(VendorEvent.created_at.desc()).limit(LIMIT)):
@@ -141,9 +167,12 @@ def detail(db,cid):
     if cl:add(cl.get("closed_at"),"Recruiter","Final closure recorded")
     events.sort(key=lambda x:x["time"],reverse=True)
     e=db.get(AgentEnrollment,cid)
+    if e:add(e.created_at,"Agent","Case enrolled","Enabled" if e.enabled else "Paused")
+    events.sort(key=lambda x:x["time"],reverse=True)
     return {"generated_at":local_time(datetime.now(timezone.utc)),"case":p,
             "workflow":{"run_id":run["run_id"] if run else None,"saved_at":local_time(run["created_at"]) if run else None},
-            "documents":documents,"vendor_items":vendor_items,"corrections":revisions,"messages":messages,
+            "documents":documents,"ai_checklist":ai_rows,"ai_review_counts":colour_counts(ai_rows),"agent_jobs":[{**x,"updated_at":local_time(x["updated_at"])} for x in jobs],
+            "upload_checks":[{**x,"created_at":local_time(x["created_at"])} for x in upload_checks],"vendor_items":vendor_items,"corrections":revisions,"messages":messages,
             "signed_report":signed_info,"signed_report_record_missing":bool(cl and cl.get("signed_report_id") and not signed),
             "vendor_stage":h["stage"] if h else "Not prepared","closed_at":local_time((cl or {}).get("closed_at")),
             "closed_by":safe_text((cl or {}).get("closed_by")),"timeline":events[:LIMIT],
