@@ -1,14 +1,14 @@
 """Versioned category observations. Category match is not proof of authenticity."""
 import re
 
-CATEGORY_CLASSIFIER_VERSION="11.1"
+CATEGORY_CLASSIFIER_VERSION="11.2"
 CATEGORY_COUNTERS=("category_match_count","category_mismatch_count",
                    "category_unknown_count","category_exception_count","field_difference_count")
 
 def normalize(value):
     return " ".join(str(value).casefold().split())
 
-def catalog_type(text,catalog):
+def catalog_type(text,catalog,preferred=()):
     """Recognize literal document labels across the full BGV vocabulary.
     Standalone labels take priority; ambiguous independent labels remain Unknown.
     A shorter label inside a longer label is not a second category.
@@ -28,7 +28,10 @@ def catalog_type(text,catalog):
                 continue
             spans.append((start,end,label))
     found={label for _,_,label in spans}
-    return next(iter(found)) if len(found)==1 else "Unknown"
+    if found:
+        return next(iter(found)) if len(found)==1 else "Unknown"
+    from backend.utils.document_layout import layout_category
+    return layout_category(text,labels,preferred)
 
 def category_state(row):
     suggested=row.get("suggested_type")

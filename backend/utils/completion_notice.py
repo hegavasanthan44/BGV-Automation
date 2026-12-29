@@ -31,6 +31,9 @@ def send_one(db,cid):
     body=("Fictional local test only. No actual employment or verification decision.\n"
           +"Case: "+cid+"\nRecruiter closure has been recorded following inspection of the test vendor results and signed report. "
           +"Open the local staff portal to view the recorded case: http://127.0.0.1:8501")
+    from backend.utils.professional_email import professional_enabled,completion_message
+    if professional_enabled():
+        subject,body=completion_message(cid,case.bgv_type)
     service=get_service();raw=build_raw_email(to,subject,body,cc=cc)
     eid,jid=str(uuid4()),str(uuid4())
     db.add(EmailLog(email_id=eid,case_id=cid,event=EVENT,recipient=to,subject=subject,dedupe_key=key,status="Reserved"))

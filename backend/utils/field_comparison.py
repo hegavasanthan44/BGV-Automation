@@ -11,11 +11,11 @@ VERSION = "15.0"
 MAX_VALUE = 1000
 # Whole explicitly labelled lines only. No fuzzy guessing or generic address binding.
 ALIASES = {
-    "full_name": ("full name","candidate name","name"),
-    "date_of_birth": ("date of birth","dob","birth date"),
+    "full_name": ("full name","candidate name","name","name of candidate","name of student","student name","name of holder","holder name","employee name","name of employee"),
+    "date_of_birth": ("date of birth","dob","d.o.b.","d.o.b","birth date"),
     "qualification": ("degree","qualification","educational qualification","degree awarded","course"),
-    "institution": ("institution","university","college","university name","institution name"),
-    "graduation_year": ("graduation year","year of graduation","passing year","year of passing"),
+    "institution": ("institution","university","college","university name","institution name","name of institution","name of university","name of college"),
+    "graduation_year": ("graduation year","year of graduation","passing year","year of passing","year of completion"),
     "employer": ("employer","employer name","company name","previous employer"),
     "role": ("designation","job title","role","position","previous designation"),
     "employment_start": ("employment start date","joining date","date of joining","start date","previous employment start date"),
@@ -48,10 +48,10 @@ def normalized(field,value):
         if field=="employment_end" and plain(value) in ("present","current","ongoing"):
             return "present"
         # Ambiguous numeric dates such as 04/05/2022 are not guessed.
-        m=re.fullmatch(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})",value)
+        m=re.fullmatch(r"(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})",value)
         if m and int(m[1])<=12 and int(m[2])<=12 and m[1].lstrip("0")!=m[2].lstrip("0"):
             return None
-        for fmt in ("%Y-%m-%d","%d/%m/%Y","%d-%m-%Y","%d %B %Y","%d %b %Y"):
+        for fmt in ("%Y-%m-%d","%d/%m/%Y","%d-%m-%Y","%d.%m.%Y","%d %B %Y","%d %b %Y"):
             try:
                 parsed=datetime.strptime(value,fmt).date()
                 if parsed.year<1900 or parsed>date.today():return None
@@ -82,6 +82,43 @@ def extract_fields(text):
             bucket=values.setdefault(field,[])
             if value not in bucket and len(bucket)<8:bucket.append(value)
     return values
+
+def extract_document_fields(text):
+    """Explicit labels with colon, whitespace or value on the next line.
+    Do not use this relaxed parser for legacy saved form references."""
+    aliases=sorted(LABELS,key=len,reverse=True)
+    # PDF tables sometimes place several labelled cells on one extracted line.
+    separator=r"(?:[ \t]{2,}|\s*\|\s*)(?=(?:"+ "|".join(map(re.escape,aliases))+r")\s*[:=])"
+    lines=[part.strip() for line in str(text).splitlines() for part in re.split(separator,line,flags=re.I) if part.strip()]
+    values=extract_fields("\n".join(lines))
+    def add(field,value):
+        value=value.strip()
+        if not value or len(value)>MAX_VALUE:return
+        # Do not consume another label or heading as a field value.
+        if plain(value).rstrip(":=") in LABELS or re.match(r"(?i)^(?:of (?:father|mother|guardian|husband|wife)|father|mother|guardian|gender|sex|signature|government of india|income tax department)\b",value):return
+        if field=="full_name" and (re.search(r"[:=\d]",value) or re.search(r"(?i)\b(?:father|mother|guardian|husband|wife|birth|department|authority|signature)\b",value)):
+            return
+        if field in ("date_of_birth","graduation_year","employment_start","employment_end") and normalized(field,value) is None:
+            # Preserve labelled ambiguous dates for inspection, not arbitrary prose.
+            if not re.search(r"\d",value):return
+        bucket=values.setdefault(field,[])
+        if value not in bucket and len(bucket)<8:bucket.append(value)
+    for i,line in enumerate(lines):
+        if line_field(line):continue
+        for alias in aliases:
+            if plain(line).rstrip(":=").strip()==alias:
+                if i+1<len(lines) and not line_field(lines[i+1]):
+                    add(LABELS[alias],lines[i+1])
+                break
+            match=re.match(r"^"+re.escape(alias)+r"(?:\s+|\s*[:=]\s*)(.+)$",line,re.I)
+            if match:
+                # An issuer heading such as "University of ..." is not a labelled value.
+                if alias in ("university","college","degree","course","institution") and not re.match(r"^"+re.escape(alias)+r"\s*[:=]",line,re.I):
+                    break
+                add(LABELS[alias],match[1])
+                break
+    return values
+
 
 def validated_gemini_fields(text, items):
     """Model must cite the exact full labelled line and exact literal value.
@@ -190,7 +227,31 @@ def assess_field(field, observed, expected, quality_bad, category_bad, confirmed
 
 def compare_review(result,extracted,form):
     """Apply to newly analyzed records only. Keep legacy observation keys compatible."""
-    actual=extract_fields(extracted.text)
+    from backend.utils.document_layout import layout_candidates
+    from backend.utils import local_document_ai
+    actual=extract_document_fields(extracted.text)
+    tentative={}
+    # Only use contextual layout hints if category is independently identified.
+    category=result.get("suggested_type") if result.get("type_observation")=="Same label" else None
+    for field,values in layout_candidates(extracted.text,category).items():
+        if not actual.get(field):
+            actual[field]=values
+            tentative[field]="Local document layout suggestion"
+    profile,scope,expected=catalog_scope(result["declared_type"],form,actual)
+    missing=[f for f in scope if not actual.get(f)]
+    if missing and extracted.text and local_document_ai.enabled():
+        try:
+            suggestions=local_document_ai.suggest(extracted.text,missing)
+            for field,values in suggestions.items():
+                if field in missing and values:
+                    actual[field]=values
+                    tentative[field]="Local AI cited text"
+            if suggestions:
+                result["provider"]=(result.get("provider","Local rules")+" + local AI")
+                result["notes"]=result.get("notes",[])+["Local AI supplied literal field suggestions; inspect original layout."]
+        except Exception:
+            result["notes"]=result.get("notes",[])+["Local AI unavailable; local extraction retained."]
+    result["layout_extraction_version"]="1.0"
     model={}  # empty unless existing guarded call supplied evidence
     raw_model=result.pop("_phase15_gemini_evidence",{})
     if isinstance(raw_model,dict):
@@ -201,7 +262,25 @@ def compare_review(result,extracted,form):
     quality_bad=not extracted.text or quality.get("partial",True) or quality.get("observation","").startswith(("OCR caution","No readable"))
     category_bad=result.get("type_observation")!="Same label"
     rows=[assess_field(f,actual.get(f,[]),expected.get(f,[]),quality_bad,category_bad,model.get(f,[])) for f in scope]
+    for row in rows:
+        field=row["field"]
+        if field in tentative:
+            row["evidence_source"]=tentative[field]
+            if not category_bad:
+                row["status"]="Extraction needs review"
+                row["reason"]="Contextual text suggestion; confirm the field belongs to the document holder."
+                row["observation"]="Not comparable"
     result["comparisons"]=rows
+    if "field_observations" in result:
+        # Keep the OCR details panel in sync with the current document parser.
+        # Existing field scope only; no raw OCR dump, no sensitive identifier extraction.
+        diagnostics=[]
+        for field in dict.fromkeys(["full_name","date_of_birth","graduation_year","qualification","institution",*scope]):
+            values=actual.get(field,[])
+            observation=("Multiple values / inspect" if len(values)>1 else
+                         tentative.get(field,"Literal text observed") if values else "Not extracted")
+            diagnostics.append({"field":field,"values":values,"observation":observation})
+        result["field_observations"]=diagnostics
     result["field_comparison_version"]=VERSION
     result["field_comparison_profile"]=profile
     result["field_status_counts"]=count_status(rows)

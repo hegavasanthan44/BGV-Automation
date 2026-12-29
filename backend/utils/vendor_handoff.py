@@ -44,6 +44,9 @@ def validate_inventory(docs, report):
         raise ValueError("Test package exceeds 50 MiB.")
 
 def draft(manifest):
+    from backend.utils.professional_email import professional_enabled,handoff_draft
+    if professional_enabled():
+        return handoff_draft(manifest)
     subject = "[BGV TEST] Vendor handoff — " + manifest["case_id"]
     labels = sorted({d["document_type"] for d in manifest["documents"]})
     body = "\n".join([

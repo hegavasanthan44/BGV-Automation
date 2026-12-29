@@ -16,7 +16,7 @@ LABELS = [
     "UAN Number / PF Service History", "Graduation Certificate", "Passport",
     "Post-Graduation Certificate", "Previous Employment Offer Letter",
     "Appointment Letter", "Experience / Relieving Letter", "Last 3 Months Payslips",
-    "Bank Statement", "Form 16"
+    "Bank Statement", "Form 16", "School Marksheet"
 ]
 
 def normalize(value):
@@ -131,11 +131,13 @@ def analyze_document(text, method, notes, declared, allowed, form, use_gemini=Fa
     structured = (form.get("company_data") or {}).get("schema_id") in ("adobe-v1","dell-v1")
     if structured:
         catalog=classification_catalog(catalog)
-    detected = catalog_type(text, catalog)
+    detected = catalog_type(text, catalog, allowed)
     fields = local_fields(text)
     provider = "Local rules"
     if use_gemini:
-        if "SYNTHETIC TEST DOCUMENT" not in text or "No real personal information. Not official." not in text:
+        if os.getenv("BGV_LOCAL_AI_ENABLED","").strip().lower()=="true":
+            notes = notes + ["External Gemini skipped in local AI mode."]
+        elif "SYNTHETIC TEST DOCUMENT" not in text or "No real personal information. Not official." not in text:
             notes = notes + ["Gemini skipped: synthetic fixture markers absent."]
         elif not text:
             notes = notes + ["Gemini skipped: no extracted text."]
@@ -150,6 +152,8 @@ def analyze_document(text, method, notes, declared, allowed, form, use_gemini=Fa
                 fields = {**ai_fields, **fields}
             except Exception:
                 notes = notes + ["Gemini request failed; local results retained. Check private API configuration, model access and quota."]
+    if detected=="Highest Educational Qualification Certificate":
+        notes=notes+["Degree category evidence does not establish that this is the candidate's highest qualification."]
     if structured:
         detected=slot_observation(declared,detected)
         if SLOT.fullmatch(declared):

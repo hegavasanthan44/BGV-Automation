@@ -171,6 +171,10 @@ def send_one(db,rid,cid):
           +"Private localhost portal: http://127.0.0.1:8505/?token="+token+"\nKeep this link private.")
     service=get_service()
     to,cc=roles.correction_inboxes(db,row)
+    from backend.utils.professional_email import professional_enabled,correction_message
+    if professional_enabled():
+        name=case.candidate_name if db.get(roles.RoleEmailRoute,cid) and to.casefold()==case.candidate_email.casefold() else None
+        subject,body=correction_message(cid,form_revision,"http://127.0.0.1:8505/?token="+token,r.expires_at,name)
     if db.get(roles.RoleEmailRoute,cid) and db.scalar(select(EmailLog.email_id).where(EmailLog.case_id==cid,EmailLog.event==EVENT,EmailLog.status.in_(["Reserved","Uncertain - inspect Sent"])).limit(1)):
         db.rollback();return False
     raw=build_raw_email(to,subject,body,cc=cc)

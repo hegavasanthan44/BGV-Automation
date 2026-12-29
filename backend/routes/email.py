@@ -50,6 +50,7 @@ def prepare(db, case_id, request):
     link = ""
     digest = ""
     review = None
+    expiry = None
     try:
         role_route=roles.authorized_route(db,case_id,request.event)
         recipient = role_route[0] if role_route else test_recipient()
@@ -68,13 +69,17 @@ def prepare(db, case_id, request):
                     or not hmac.compare_digest(access.token_hash, digest)):
                 raise ValueError("Candidate link is expired or does not match the selected case.")
             link = "http://127.0.0.1:8502/?token=" + token
+            expiry = access.expires_at
         else:
             latest = db.scalar(select(WorkflowRun).where(WorkflowRun.case_id == case_id)
                                .order_by(WorkflowRun.created_at.desc()).limit(1))
             if latest is None:
                 raise ValueError("Run the LangGraph workflow before notifying the recruiter.")
             review = latest.report
-        subject, body = compose(request.event, case_id, case.bgv_type, mandatory, missing, link, review)
+        # Personalize only the candidate's explicitly authorized role-specific route.
+        name = (case.candidate_name if role_route and request.event in ("invitation","missing_reminder")
+                and recipient.casefold()==case.candidate_email.casefold() else None)
+        subject, body = compose(request.event, case_id, case.bgv_type, mandatory, missing, link, review, name=name, expiry=expiry)
         key = email_key(case_id, request.event, recipient, digest, missing, review)
     except ValueError as error:
         raise HTTPException(400, str(error))

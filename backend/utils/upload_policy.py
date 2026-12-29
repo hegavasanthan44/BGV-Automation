@@ -47,8 +47,8 @@ def detect(text, allowed, *, filename=False):
     if len(exact) > 1:
         return "Unknown"
     if not filename:
-        # Common document heading with official issuer suffix/prefix only.
-        return "Unknown"
+        from backend.utils.document_layout import layout_category
+        return layout_category(text, set(words.values()), allowed)
     stem = norm(PurePath(text).stem)
     hits = []
     for label,category in sorted(words.items(),key=lambda item:len(item[0]), reverse=True):
@@ -62,7 +62,7 @@ def preflight(expected, filename, text, quality, allowed):
     name = detect(filename, allowed, filename=True)
     content = detect(text, allowed)
     expected_kind = canonical(expected)
-    low = (quality or {}).get("observation","").startswith(("OCR caution","Partial"))
+    low = (quality or {}).get("partial",False) or (quality or {}).get("observation","").startswith(("OCR caution","Partial"))
     if not str(text).strip():
         outcome = "Unreadable"
         message = "No readable text. Upload a clear image or text-based PDF of "+expected+"."

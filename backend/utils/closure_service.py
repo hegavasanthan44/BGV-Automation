@@ -137,6 +137,9 @@ def eligible(db,row):
 
 def message(row,event):
     link="http://127.0.0.1:8504/?token="+token_for(row)
+    from backend.utils.professional_email import professional_enabled,vendor_message
+    if professional_enabled():
+        return vendor_message(row.case_id,event,link,row.expires_at)
     if event==INVITE:
         subject="[BGV TEST] Background Verification — Vendor Verification Request"
         body="Please inspect the approved test documents and record vendor verification results and comments."

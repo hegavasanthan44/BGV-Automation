@@ -21,8 +21,11 @@ def extract_local_token(link):
     except (ValueError, TypeError):
         raise ValueError("Use the exact private localhost candidate link created by the recruiter.")
 
-def compose(event, case_id, bgv_type, mandatory, missing, link="", review=None):
-    """Do not copy personal names, emails, document contents or form values out."""
+def compose(event, case_id, bgv_type, mandatory, missing, link="", review=None, *, name=None, expiry=None):
+    """Professional mode changes presentation only; caller authorizes recipient."""
+    from backend.utils.professional_email import professional_enabled,compose_professional
+    if professional_enabled():
+        return compose_professional(event,case_id,bgv_type,mandatory,missing,link,review,name=name,expiry=expiry)
     start = "Test environment — synthetic data only. No real candidate action is requested.\n\n"
     basic = f"Test case: {case_id}\nBGV type: {bgv_type}\n"
     if event == "invitation":
