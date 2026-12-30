@@ -25,6 +25,7 @@ from backend.utils.candidate_security import (
 
 from backend.utils.bgv_pdf_service import sync_form, downloads, applies, managed, rows, generated_id
 from backend.utils import gemini_original_policy as original_ai
+from backend.models.original_case_email import OriginalCaseEmailRoute
 
 router = APIRouter(prefix="/candidate", tags=["Candidate"])
 bearer = HTTPBearer(auto_error=False)
@@ -132,7 +133,7 @@ def portal(credentials: HTTPAuthorizationCredentials = Depends(bearer),
         "gemini_automatic_available": original_ai.automatic_configured(case.case_id),
         "gemini_processing_notice_version": original_ai.NOTICE_VERSION,
         "gemini_processing_notice": original_ai.NOTICE_TEXT,
-        "original_document_pilot":original_ai.original_case(case.case_id,form.form_data if form else {}),
+        "original_document_pilot":bool(db.get(OriginalCaseEmailRoute,case.case_id)) or original_ai.original_case(case.case_id,form.form_data if form else {}),
         **submission_summary(db, case)
     }
 
@@ -161,7 +162,7 @@ def save_form(form: CandidateForm,
         values.pop("gemini_visual_consent", None)
     if not form.gemini_original_consent:
         values.pop("gemini_original_consent",None)
-    if original_ai.original_case(case.case_id,submission.form_data if submission else {}):
+    if db.get(OriginalCaseEmailRoute,case.case_id) or original_ai.original_case(case.case_id,submission.form_data if submission else {}):
         values["original_document_pilot"]=True
     if submission is None:
         submission = CandidateSubmission(case_id=case.case_id)
@@ -184,7 +185,7 @@ def upload_document(
     try:
         case = authenticated_case(db, credentials, lock=True)
         submission=ensure_editable(db, case.case_id)
-        if original_ai.in_scope(case.case_id) and not (submission and submission.form_data.get("original_document_pilot")):
+        if (db.get(OriginalCaseEmailRoute,case.case_id) or original_ai.in_scope(case.case_id)) and not (submission and submission.form_data.get("original_document_pilot")):
             raise HTTPException(409,"Save the pilot form before uploading documents.")
         if document_type not in allowed_documents(case.document_checklist):
             raise HTTPException(400, "Document type is not in this case checklist.")

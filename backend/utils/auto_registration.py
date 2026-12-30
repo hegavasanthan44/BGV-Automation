@@ -35,3 +35,30 @@ def register_automation(db, case, policy, authorized):
     return invitation, {"enrolled": True, "email_ready": email_ready(enrollment, db),
         "automation_enabled": control.enabled, "email_authorized": bool(authorized),
         "reminder_minutes": 1, "reason": "Automatic AI review enabled for synthetic submissions."}
+
+
+def register_original_automation(db, case, policy, authority, actor):
+    """Bind verified case contacts separately from legacy owned test inboxes."""
+    from backend.models.original_case_email import OriginalCaseEmailRoute
+    from backend.utils import original_case_email_policy as op, original_case_email_service as oe
+    from backend.utils import gemini_original_policy as ai
+    if not op.enabled() or not policy.get("collection_ready") or not ai.automatic_configured(case.case_id):
+        raise HTTPException(409,"Enable the authorized original-case email and automatic Gemini deployment, and use a supported company policy.")
+    if not 5 <= len(authority.strip()) <= 200 or not actor:
+        raise HTTPException(400,"Record the organization's contact authorization reference.")
+    try:
+        digest=op.fingerprint(case)
+        nonce=secrets.token_hex(24)
+        token=managed_token(SECRET.read_bytes(),case.case_id,nonce)
+    except (ValueError,OSError) as exc:
+        raise HTTPException(409,"Verify three distinct contact addresses and initialize the private agent link key.") from None
+    db.add(OriginalCaseEmailRoute(case_id=case.case_id,fingerprint=digest,approved_by=actor[:64],
+                                 authority_reference=authority.strip()))
+    invitation=issue_link(db,case.case_id,token=token)
+    e=AgentEnrollment(case_id=case.case_id,enabled=True,email_allowed=False,gemini_allowed=True,
+                      approved_recipient=None,link_nonce=nonce,reminder_minutes=1440)
+    db.add(e);db.flush()
+    control=get_control(db)
+    return invitation, {"enrolled":True,"email_ready":oe.ready(db,case,e),
+        "automation_enabled":control.enabled,"email_authorized":True,"routing_mode":"original_case",
+        "reminder_minutes":1440,"reason":"Registered-address notifications and automatic document review enabled."}

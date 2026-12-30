@@ -23,6 +23,8 @@ from backend.utils.gmail_service import test_recipient, sending_enabled, token_p
 from backend.utils.agent_policy import plan, stable_key, managed_token, can_retry
 from backend.utils import role_email_service as roles
 from backend.models.role_email import RoleEmailRoute
+from backend.utils import original_case_email_service as oe
+from backend.utils import original_case_email_policy as original_mail
 
 SECRET = Path(__file__).resolve().parents[2] / "secrets" / "agent_link.key"
 
@@ -37,6 +39,8 @@ def configured_recipient():
         return None
 
 def email_ready(enrollment,db=None):
+    if db is not None and oe.registered(db,enrollment.case_id):
+        return False  # Separate original-case mail authorization; never use legacy test mail.
     if db is not None and db.get(RoleEmailRoute,enrollment.case_id):
         return roles.role_ready(db,enrollment)
     return (enrollment.email_allowed and sending_enabled() and token_path().is_file()
@@ -79,6 +83,16 @@ def snapshot(db, enrollment):
     ids = sorted(d.document_id for d in docs)
     from backend.utils import original_vendor_service as ov
     from backend.models.closure import ClosureCase
+    if oe.registered(db,cid):
+        notices=oe.actions(db,case,enrollment)
+        handoff=db.get(VendorHandoff,cid)
+        closure=db.get(ClosureCase,cid)
+        handed=bool((closure and closure.grant_id) or (handoff and handoff.stage in ("Handoff recorded","Response received")))
+        # New original cases never fall through to local/test mail or synthetic analysis,
+        # even before a form exists or after configuration changes.
+        analysis=automatic.actions(cid,sub.form_data,sub.submitted_at,sub.updated_at,
+            ids,enabled=enrollment.enabled,handed_off=handed) if sub else []
+        return analysis + ov.actions(db,case,enrollment.enabled) + notices, None
     if sub and original_ai.has_automatic_notice(sub.form_data):
         # Original automatic jobs never enter test-mail or vendor pathways,
         # even when the organization disables or revokes cloud processing.
@@ -180,6 +194,8 @@ def execute(db, job):
     actions, link = snapshot(db, e)
     if job.dedupe_key not in {stable_key(cid, a, context) for a, context in actions}:
         return "Skipped", "No longer eligible; current case state will be checked again."
+    if action in original_mail.EVENTS:
+        return oe.send(db,job)
     if action == automatic.ACTION:
         sub = db.get(CandidateSubmission, cid)
         ids = list(db.scalars(select(CandidateDocument.document_id)

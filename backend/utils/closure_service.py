@@ -1,5 +1,5 @@
 """Case-scoped vendor authorization and durable, at-most-once automatic test email."""
-from backend.utils.company_policy_service import require_collection_ready
+from backend.utils.company_policy_service import require_collection_ready, case_metadata
 from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -182,7 +182,8 @@ def send_one(db,cid):
     if original:
         target=ov.bound_grant(db,case,row).recipient
         cc=None
-        subject,body=op.message(action,token_for(row))
+        subject,body=op.message(action,token_for(row),case=case,metadata=case_metadata(db,case),
+                                manifest=handoff.manifest,expiry=row.expires_at)
     else:
         target,cc=row.test_to,row.test_cc
         subject,body=message(row,action)
@@ -208,6 +209,10 @@ def send_one(db,cid):
                ((action==INVITE and handoff.stage=="Approved") or
                 (action==SIGNED and handoff.stage=="Handoff recorded" and all_passed(row.items)
                     and not row.signed_report_id and accepted(db,row,INVITE))))
+        if valid and original:
+            valid=(ov.bound_grant(db,case,row).recipient==target and
+                   op.message(action,token_for(row),case=case,metadata=case_metadata(db,case),
+                              manifest=handoff.manifest,expiry=row.expires_at)==(subject,body))
         if not valid:
             email=db.get(EmailLog,eid); job=db.get(AgentJob,jid)
             email.status="Cancelled";email.updated_at=now()
@@ -234,6 +239,9 @@ def send_one(db,cid):
         vendor.event(db,handoff,"Original vendor invitation accepted" if original else "Phase 10 test handoff accepted",{"email_id":eid})
     else:
         vendor.event(db,handoff,"Original signed report requested" if original else "Signed test report requested",{"email_id":eid})
+        if original:
+            from backend.utils.original_case_email_service import queue_followup
+            queue_followup(db,case,email)
     row.updated_at=now()
     db.commit()
 

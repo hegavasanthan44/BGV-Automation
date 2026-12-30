@@ -4,6 +4,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import select
 from backend.models.original_vendor import OriginalVendorGrant
+from backend.models.original_case_email import OriginalCaseEmailRoute
 from backend.models.closure import ClosureCase
 from backend.models.db_models import VerificationCase
 from backend.models.candidate_models import CandidateSubmission, CandidateDocument
@@ -24,7 +25,7 @@ from backend.utils.gmail_service import sending_enabled, token_path
 def is_original_case(db, cid):
     sub = db.get(CandidateSubmission, cid)
     h = db.get(VendorHandoff, cid)
-    return bool(db.get(OriginalVendorGrant, cid) or
+    return bool(db.get(OriginalCaseEmailRoute, cid) or db.get(OriginalVendorGrant, cid) or
                 (h and h.manifest.get("sharing_mode") == policy.MODE) or
                 original_ai.original_case(cid, sub.form_data if sub else {}))
 
@@ -140,6 +141,13 @@ def ready(db,row):
                     and sending_enabled() and token_path().is_file())
     except HTTPException:return False
 
+def registered_recipient(db,case):
+    from backend.utils.original_case_email_policy import matches
+    binding=db.get(OriginalCaseEmailRoute,case.case_id)
+    if binding and not matches(case,binding):
+        return None
+    return policy.configured_recipient(case.vendor_name,case.vendor_email)
+
 def approve(db,case,expected,recipient,authority,note,actor):
     from backend.utils.closure_service import SECRET
     cid=case.case_id
@@ -147,7 +155,7 @@ def approve(db,case,expected,recipient,authority,note,actor):
     if blocked_prior(db,cid):raise HTTPException(409,"Earlier vendor sharing exists; cannot replace it.")
     h=fresh(db,case,db.get(VendorHandoff,cid),expected)
     if h.stage!="Prepared":raise HTTPException(409,"Prepare the current package first.")
-    target=policy.configured_recipient(case.vendor_name,case.vendor_email)
+    target=registered_recipient(db,case)
     if not target or target!=recipient:raise HTTPException(409,"Registered vendor email is not separately authorized.")
     if not 5<=len(authority.strip())<=200 or not 5<=len(note.strip())<=500:
         raise HTTPException(400,"Document an authority reference and HR review note.")

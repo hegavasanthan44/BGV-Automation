@@ -204,7 +204,7 @@ class ServiceTests(unittest.TestCase):
                 case=SimpleNamespace(case_id=CID)
                 row=SimpleNamespace(case_id=CID,grant_id="g",fingerprint="hash",revoked=False,closed_at=None,
                                     expires_at=stamp+timedelta(days=1),items=[],signed_report_id=None)
-                h=SimpleNamespace(stage="Approved",checks=[{"check_name":"ID","state":"Pending"}])
+                h=SimpleNamespace(stage="Approved",checks=[{"check_name":"ID","state":"Pending"}],manifest={"case_id":CID,"bgv_type":"Standard","vendor":"C-First","checks":["ID"]})
                 ov.ready=Mock(side_effect=outcomes)
                 ov.bound_grant=Mock(return_value=SimpleNamespace(recipient=TO))
                 ov.fresh=Mock(return_value=h)
@@ -221,7 +221,7 @@ class ServiceTests(unittest.TestCase):
                 env={"lock_case":lambda *a:case,"row_for":lambda *a:row,"next_event":lambda *a:"vendor_invitation",
                      "eligible":Mock(return_value=False),"fresh":Mock(),"VendorHandoff":"handoff",
                      "INVITE":"vendor_invitation","SIGNED":"signed_report_request","roles":SimpleNamespace(RoleEmailRoute="route"),
-                     "message":Mock(),"token_for":lambda *_:vendor_token(b"x"*32,CID,"g"),
+                     "message":Mock(),"case_metadata":lambda *_:{"company_name":"Dell"},"token_for":lambda *_:vendor_token(b"x"*32,CID,"g"),
                      "get_service":Mock(return_value="mock"),"build_raw_email":build_raw_email,"email_key":lambda *a:"dedupe",
                      "uuid4":uuid4,"EmailLog":Email,"AgentJob":Job,"record_cc":cc,"now":lambda:stamp,
                      "all_passed":lambda *_:False,"accepted":lambda *_:False,"deliver":deliver,"vendor":SimpleNamespace(event=Mock())}

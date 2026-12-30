@@ -51,7 +51,7 @@ def status(cid:str,db:Session=Depends(get_db)):
         blocker=exc.detail
     if not grant and ov.blocked_prior(db,cid):
         blocker="Earlier vendor sharing or revocation exists; preserved without conversion."
-    target=op.configured_recipient(case.vendor_name,case.vendor_email)
+    target=ov.registered_recipient(db,case)
     items=(row.items or []) if grant and row else []
     def mail(event):
         m=cl.mail_row(db,row,event) if grant and row else None

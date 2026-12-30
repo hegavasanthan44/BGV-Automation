@@ -1,14 +1,15 @@
 """Staff-only company case creation. No client-supplied vendor or checklists."""
 from copy import deepcopy
 from uuid import uuid4
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.models.db_models import VerificationCase
-from backend.utils.auto_registration import register_automation
+from backend.utils.auto_registration import register_automation, register_original_automation
+from backend.utils.original_case_email_policy import enabled as original_email_enabled
 from backend.routes.recruiter import serialize_case
 from backend.utils.company_policy_service import active_profiles, profile_for_creation, snapshot_row
 
@@ -23,15 +24,22 @@ class CompanyCaseCreate(BaseModel):
     vendor_email: EmailStr
     synthetic_only: bool = False
     authorize_test_email: bool = False
+    authorize_original_email: StrictBool = False
+    original_email_authority: str = Field(default='', max_length=200)
 
 @router.get("/policies")
 def catalog(db: Session = Depends(get_db)):
-    return {"profiles": active_profiles(db)}
+    return {"profiles": active_profiles(db), "original_email_enabled":original_email_enabled()}
 
 @router.post("/cases", status_code=201)
-def create_company_case(req: CompanyCaseCreate, db: Session = Depends(get_db)):
-    if not req.synthetic_only:
-        raise HTTPException(400, "Confirm fictional case details only.")
+def create_company_case(req: CompanyCaseCreate, request: Request, db: Session = Depends(get_db)):
+    if req.authorize_original_email:
+        if req.synthetic_only or req.authorize_test_email:
+            raise HTTPException(400, "Choose either authorized original-case routing or fictional test routing.")
+        if not original_email_enabled():
+            raise HTTPException(409,"Original-case email routing is disabled.")
+    elif not req.synthetic_only:
+        raise HTTPException(400, "Confirm fictional case details or authorize the original-case contacts.")
     policy = profile_for_creation(db, req.profile_id)
     # Do not attempt an implicit migration if an old database uses an enum without Standard.
     column_type = VerificationCase.__table__.c.bgv_type.type
@@ -53,7 +61,11 @@ def create_company_case(req: CompanyCaseCreate, db: Session = Depends(get_db)):
         db.flush()
         db.add(snapshot_row(case.case_id, policy))
         db.flush()
-        invitation, automation = register_automation(db, case, policy, req.authorize_test_email)
+        if req.authorize_original_email:
+            invitation, automation = register_original_automation(db, case, policy, req.original_email_authority,
+                                            str(request.state.staff["username"]))
+        else:
+            invitation, automation = register_automation(db, case, policy, req.authorize_test_email)
         db.flush()
         response = {"message":"BGV case created successfully", "case":serialize_case(case, db), **invitation, "automation": automation}
         db.commit()

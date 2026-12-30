@@ -42,6 +42,9 @@ def prepare(db, case_id, request):
     case = db.get(VerificationCase, case_id)
     if case is None:
         raise HTTPException(404, "Case not found.")
+    from backend.models.original_case_email import OriginalCaseEmailRoute
+    if db.get(OriginalCaseEmailRoute,case_id):
+        raise HTTPException(409, 'This case uses authorized original-case routing; manual test email is disabled.')
     require_collection_ready(db, case)
     form = db.get(CandidateSubmission, case_id)
     received = set(db.scalars(select(CandidateDocument.document_type).where(CandidateDocument.case_id == case_id)))

@@ -226,7 +226,10 @@ def render_case_workspace():
             st.subheader("Case communication")
             if p.get("original_vendor_mode"):
                 st.write("Candidate/recruiter routing:",p["routing_mode"].replace("_"," "))
-                st.caption("Original vendor invitation and signed-report request use the separately authorized registered vendor email, with no CC.")
+                if p["routing_mode"].startswith("original_case"):
+                    st.caption("Private candidate invitations, reminders, vendor handoffs and signed-report requests go only to their authorized recipients. The registered recruiter receives separate status emails. CC is intentionally blank; look for the recruiter notification rows below.")
+                else:
+                    st.caption("Original vendor invitation and signed-report request use the HR-approved registered vendor email, with no CC.")
             else:
                 st.write("Routing mode:",p["routing_mode"].replace("_"," "))
             table(p["messages"],{"event":"Event","subject":"Subject","to":"To","cc":"CC","status":"Status","updated_at":"Updated (IST)"},status="Status")
@@ -235,12 +238,12 @@ def render_case_workspace():
                 st.caption("Rotating a private link invalidates the previous one. Only use for recovery.")
                 if not case["submitted"]:
                     if p["agent_enrolled"]:
-                        st.info("Managed case: use the invitation from the authorized test inbox. Avoid rotating the link during automation.")
+                        st.info("Managed case: use the invitation sent to the authorized registered inbox. Avoid rotating the link during automation.")
                     elif st.button("Generate / replace private candidate link",key="rotate_"+cid):
                         st.session_state["rotated_link"]={"case_id":cid,**regenerate_link(cid)}
                     rotated=st.session_state.get("rotated_link",{})
                     if rotated.get("case_id")==cid:st.code(rotated["candidate_link"],language=None)
-                if st.checkbox("Show manual email controls",key="manual_email_"+cid):
+                if not p["routing_mode"].startswith("original_case") and st.checkbox("Show manual email controls",key="manual_email_"+cid):
                     from email_panel import render_email_panel
                     render_email_panel(case_id=cid)
         elif section=="Audit history":

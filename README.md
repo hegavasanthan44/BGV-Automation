@@ -1,52 +1,40 @@
-# Generate unsigned vendor BGV report — merge upgrade
+# Recruiter status notifications — private-link safe
+Apply after the registered-address and company-specific email merges.
 
-For the existing Multi-Company BGV Automation Agent after the authorized original-document vendor handoff upgrade.
+Each candidate invitation, missing-document reminder and signed-report request now queues a separate professional email to the registered recruiter after Gmail acceptance of the original. The existing separate vendor handoff, AI review, signed report received and completion notices remain.
 
-This adds a **Generate BGV Report** button to the same vendor portal. No new case, document upload, Gemini reanalysis, email configuration, credentials, or database migration is required.
+| Workflow event | Primary To | Separate recruiter notice |
+| --- | --- | --- |
+| Invitation | Candidate | Candidate Invitation Sent |
+| Missing document reminder | Candidate | Document Reminder Sent |
+| AI review ready | Recruiter | Already primary recruiter email |
+| Approved vendor invitation | Vendor | Vendor Handoff Sent (existing) |
+| Signed report request | Vendor | Signed Report Request Sent |
+| Signed report received | Recruiter | Already primary recruiter email |
+| Case closure | Recruiter | Already primary recruiter email |
 
-## Install on Windows PowerShell
+In the original-case routing mode, CC remains intentionally empty for confidential-link messages. The separate recruiter email appears as its own row in the Email tab. A recruiter status message provides the case reference, client, BGV type, partner and action/status; it has no candidate or vendor access token, access code or confidential attachments. The recruiter accesses case details in the staff portal with their own sign-in.
 
-1. Pause automation, wait for any active work to finish, and stop your existing demo launcher with Ctrl+C.
-2. Extract this ZIP into Downloads. Run these commands from the existing project root:
+## Windows installation
+1. Pause automation, wait for active work and stop the application using Ctrl+C. Retain your project/database backup.
+2. Extract the ZIP into `%USERPROFILE%\Downloads\BGV_Recruiter_Notifications_Merge` (or substitute your actual extracted path).
+3. From your existing project root in PowerShell:
 
 ```powershell
-$merge = "$env:USERPROFILE\Downloads\BGV_Vendor_Report_Generation_Merge"
-python "$merge\apply_vendor_report.py" --project . --check
-python "$merge\apply_vendor_report.py" --project .
-python -m unittest discover -s tests -p test_vendor_report_generation.py -v
-python "$merge\apply_vendor_report.py" --project . --check
+python "$env:USERPROFILE\Downloads\BGV_Recruiter_Notifications_Merge\apply_recruiter_notifications.py" --project . --check
+python "$env:USERPROFILE\Downloads\BGV_Recruiter_Notifications_Merge\apply_recruiter_notifications.py" --project .
+python -m unittest discover -s tests -p test_recruiter_notifications.py -v
 ```
 
-If the ZIP was extracted to another path, set `$merge` to the folder containing `apply_vendor_report.py`. If preflight detects unexpected changed files, stop and resolve the conflict rather than overwriting them. The installer backs up edited code; it does not modify the application's case data, .env or secrets.
+The installer checks known source hashes, backs up replaced files, refuses unexpected local modifications, and is idempotent. There is no new database table or dependency. Existing .env settings, AI, company templates, routing, HR approvals, vendor codes and reminder interval remain unchanged.
 
-The report uses the existing ReportLab dependency. If ReportLab is missing, install it in the environment used by the app:
-```powershell
-python -m pip install "reportlab>=4,<5"
-```
+4. Restart the usual application with the worker. Create a new authorized original-document case using verified test inboxes. The candidate receives the invitation; the recruiter receives a separate notification. Leave mandatory documents unsubmitted until the configured reminder interval elapses; the reminder and recruiter status appear separately. If one-minute reminder was set earlier, this package does not overwrite it. Continue normal HR approval/vendor workflow and check the separate signed report request status.
 
-3. Restart the existing deployment:
-```powershell
-python -m scripts.run_demo --with-worker --confirm-fictional --open-recruiter
-```
-The legacy launcher and its existing safeguards are retained. Original cases still need the previously approved original-document configuration and vendor grant. Resume automation if paused.
-
-## Use your current case
-
-- Open your existing vendor invitation in the authorized local portal and enter the separate recruiter-issued code.
-- Confirm authorized review. After all existing document and independent verification items have a saved Passed result and nonblank remarks, click **Generate BGV Report**.
-- Click **Download unsigned BGV report**. Inspect the generated PDF, including the recorded results, remarks and any conditional requirements. Enter the representative name, designation, actual verification completion date, signature and signing date using an approved signing process (or print, sign and scan). The system never creates a vendor signature.
-- Upload the signed report using the existing **Submit signed report** flow when the signed-report request has been accepted by Gmail. HR must inspect the signed report and separately approve closure under the existing process.
-
-## Data and security
-
-The server regenerates the document from the exact approved inventory and current recorded vendor items after existing case-scoped access/grant, expiry, freshness, revocation and access-code checks. It logs a generation event with the package and result snapshot fingerprints, but does not submit or store the PDF as a signed report. The download is not emailed to anyone. Cached draft buttons are invalidated on the next authenticated refresh if the recorded results change; already downloaded copies cannot be recalled, so regenerate before signing if any result or remark changes.
-
-The generated report includes the authorized reference name, company, case reference, vendor, BGV type, independent checks and document entries, saved vendor remarks, conditional items, saved AI counts and blank signing fields. It deliberately omits reference-form DOB, addresses, phone numbers, UAN and other direct form identifiers. Avoid unnecessary sensitive data in remarks or filenames. Vendor-entered remarks may contain sensitive material; check the PDF before sharing. Fictional test reports are clearly labelled as such. Original reports require the same existing authorization as original document access.
-
-The generation timestamp is not the actual date a vendor performed checks. Record the latter in the signing section. The PDF does not attest document authenticity, manufacture outcomes or signatures, authenticate uploaded signatures, or make employment decisions. The existing upload checks and HR final inspection remain the controls for signed-report acceptance. This is a local workspace feature; remote-access deployment is unchanged.
-
-Most English and Latin-character text works with ReportLab's bundled Vera font. Common installed Windows TrueType fonts are tried for additional characters. For unsupported characters, an optional path to a suitable locally licensed TrueType font may be supplied with `BGV_VENDOR_REPORT_FONT`. Review multilingual rendering and the entire generated report before signing; complex-script rendering may depend on the installed fonts and PDF engine.
-
-## Tests
-
-Eight new offline tests check PDF contents and pagination, exact inventory, unchanged signature/upload gates, fictional marking, access enforcement and result fingerprint changes. Existing local regression tests are also run on a reconstructed application. No live PostgreSQL, real candidate data, Gmail, or Windows portal is used for those tests.
+## Logs and safety
+New event names: original_invitation_recruiter_notice, original_reminder_recruiter_notice and original_signed_request_notice.
+- Follow-up work is queued in the existing durable queue only when a primary email is accepted by Gmail, in the same database transaction as recording acceptance.
+- The job is keyed to the specific primary message and immutable case contact authorization. No duplicate follow-up for the same original email. Uncertain sends are not blindly replayed. Pausing automation, invalid recipient binding or revocation blocks delivery.
+- Previously sent candidate invitations, reminders, and signed report requests are not retroactively replayed or backfilled. New eligible primary messages in enrolled authorized original cases may trigger the new notices. Old fictional test routing is unchanged.
+- Recruiter notices may arrive on a later worker cycle and still describe the historical communication accurately, even if the candidate has since submitted.
+- Gmail acceptance is not proof of inbox delivery. The application remains a localhost portal.
+- 100 tests passed on the reconstructed project baseline, including eight new tests. Tests used mock Gmail and case records; no live emails were sent and the user's local database was not exercised.

@@ -17,6 +17,7 @@ from backend.models.upload_check import UploadCheck,CandidateActivity
 from backend.utils.company_policy import metadata
 from backend.utils.case_workspace_policy import make_progress,document_view,correction_view,overview_summary,safe_text,local_time
 from backend.utils.role_email_service import safe_status
+from backend.utils import original_case_email_service as original_mail
 from backend.utils.ai_review_colours import checklist_rows,colour_counts
 from backend.models.hr_comparison import HRComparisonReview as HR
 from backend.utils.case_journey import journey,hr_evidence_context,hr_annotation_summary
@@ -214,6 +215,6 @@ def detail(db,cid):
             "signed_report":signed_info,"signed_report_record_missing":bool(cl and cl.get("signed_report_id") and not signed),
             "vendor_stage":h["stage"] if h else "Not prepared","closed_at":local_time((cl or {}).get("closed_at")),
             "closed_by":safe_text((cl or {}).get("closed_by")),"timeline":events[:LIMIT],
-            "original_vendor_mode":original_mode,"routing_mode":safe_status(db,cid)["mode"],"agent_enrolled":bool(e),"agent_enabled":bool(e and e.enabled),
+            "original_vendor_mode":original_mode,"routing_mode":("original_case" if original_mail.valid(db,db.get(Case,cid)) else "original_case_blocked") if original_mail.registered(db,cid) else safe_status(db,cid)["mode"],"agent_enrolled":bool(e),"agent_enabled":bool(e and e.enabled),
             "limits":{"recent_records_per_section":LIMIT,"corrections_truncated":corrections_truncated,"messages_truncated":email_truncated,
                       "reports_truncated":report_truncated,"timeline_is_partial":True}}

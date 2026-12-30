@@ -34,7 +34,7 @@ def render(cid,section):
             st.info("Sharing approved. Vendor invitation and results are tracked automatically.")
         if p["blocker"]:st.warning(p["blocker"])
         if not p["configured_recipient"] and not p["closed"]:
-            st.warning("The registered vendor recipient is not in the separately authorized original-document recipient configuration. No file can be shared.")
+            st.warning("Registered vendor email is blocked. Verify the saved case contacts, original-vendor configuration and any optional administrator recipient restrictions. No file can be shared.")
         if section!="reports" and not p["grant"]:
             if p["can_prepare"] and not p["current"]:
                 st.info("The agent prepares a current package automatically. You can also prepare it locally now.")

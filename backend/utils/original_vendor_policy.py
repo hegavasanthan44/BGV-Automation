@@ -17,7 +17,13 @@ def configured_recipient(vendor, recipient):
     if os.getenv("BGV_ORIGINAL_VENDOR_ENABLED", "").strip().lower() != "true":
         return None
     try:
-        routes = json.loads(os.getenv("BGV_ORIGINAL_VENDOR_RECIPIENTS", "{}"))
+        target = address(recipient)
+        raw = os.getenv("BGV_ORIGINAL_VENDOR_RECIPIENTS")
+        if raw is None:
+            # The case's registered recipient is bound by the separate HR grant.
+            # Explicit deployment opt-in; an existing restriction is never bypassed.
+            return target if os.getenv("BGV_ORIGINAL_CASE_EMAIL_ENABLED","").strip().lower()=="true" and isinstance(vendor,str) and vendor.strip() else None
+        routes = json.loads(raw)
         if not isinstance(routes, dict):
             return None
         if not all(isinstance(k, str) and k.strip() and isinstance(v, list) and v
@@ -84,18 +90,7 @@ def package(manifest, read):
             z.writestr(f"documents/{i:03d}_{safe_name(doc['filename'])}", data)
     return out.getvalue()
 
-def message(event, token):
+def message(event, token, *, case=None, metadata=None, manifest=None, expiry=None):
+    from backend.utils.case_email_templates import original_vendor_message
     link = "http://127.0.0.1:8504/?mode=original&token=" + token
-    if event == "vendor_invitation":
-        subject = "Background Verification | Authorized Vendor Review"
-        task = "An approved document package is ready for your independent verification. Please review the documents and record the verification results in the portal."
-    elif event == "signed_report_request":
-        subject = "Background Verification | Signed Report Request"
-        task = "The verification checklist is complete. Please submit the signed background verification report for recruiter review."
-    else:
-        raise ValueError("Unexpected message event.")
-    return subject, ("Dear Verification Team,\n\n" + task + "\n\n"
-        "Access the local vendor portal on the authorized workstation:\n" + link +
-        "\n\nObtain the separate access code directly from the authorized recruiter. "
-        "Do not forward this link or share downloaded documents. If you were not expecting this request, "
-        "contact the recruiter without opening the package.\n\nRegards,\nBGV Operations Team")
+    return original_vendor_message(event,link,case,metadata,manifest,expiry)

@@ -1,32 +1,48 @@
 {
-  "backend/routes/closure.py": {
-    "new": "95e834413aa6188d42bc3f5211dfe935a62643ed265ad305b530211dd00ca9cd",
+  "backend/utils/case_email_templates.py": {
+    "new": "3fd5b98638158d5dcde100dce1abbcb7c483f71ae12f458c5763590cec12e795",
     "accepted": [
-      "04543c3864cfb6a1c066a764a1bfeb082d3b581a1cbd858c013fdf20c9251dc9"
+      "d3cd8468f8118299effe29fef458406e95a380a278b7d6c7979c6f143aae550b"
     ],
     "allow_missing": false
   },
-  "backend/utils/security_policy.py": {
-    "new": "d1f38f29d9b75a70a9476b135c15ea366fef69f864ea94dd746b9b68cc05edb7",
+  "backend/utils/closure_service.py": {
+    "new": "323d6052a1c27d50e9e49e347a1f268cd881fe5042aea54ce11d6e77f1b0b91f",
     "accepted": [
-      "0f412155a8368b2b8871b84a4cf8ef3b946b7c382f66bb961f846de7c4873210"
+      "235429a1938ad35300e7c6ec3a805961906d05acafaebc9706f76775b14bdb35"
     ],
     "allow_missing": false
   },
-  "backend/utils/vendor_report_pdf.py": {
-    "new": "a104fd780cc02cbe1c9e44880e336ea0caff36b57e4b2d9373b0631a59d575df",
-    "accepted": [],
-    "allow_missing": true
-  },
-  "frontend/vendor_app.py": {
-    "new": "1a169c989dc6bddd84d2594d86c2eafffa4fa45f3f2ecd2cafb89817cbc7ddfa",
+  "backend/utils/original_case_email_policy.py": {
+    "new": "97da4d11f54ad24f6ae1ca907fd42e594e85581e83112e73e3cfde2d0bf57cca",
     "accepted": [
-      "2980ba7941870ea1db81088a941d4ae142d67658383a318a447e769caad61081"
+      "7aa1952e536c3f1ec86e28d8b6c4f30df2f3dc6a8a6e1076d15ad8ece4963132"
     ],
     "allow_missing": false
   },
-  "tests/test_vendor_report_generation.py": {
-    "new": "67243ef4a7092c16e4fa29c0de8c5d2c0b6cd231e2727007a1848be0e83ab797",
+  "backend/utils/original_case_email_service.py": {
+    "new": "fbaa60d3591842a0724789247386151957be389c5e3764d9e5f4172e1abe06c0",
+    "accepted": [
+      "ee5b4d9b9650e26e8a989f33ca5f17917f506d2e898cc72fcb6f3372fb39084f"
+    ],
+    "allow_missing": false
+  },
+  "frontend/case_workspace.py": {
+    "new": "54e2cdf1551a7a32ac7020041c89c5ce0f67ab9155138ee37f6c49d5ad2c5dc0",
+    "accepted": [
+      "d8e6eaa15cbaca7816f5e886169b9d62ac431533f42a89d66d578af0ef5605a6"
+    ],
+    "allow_missing": false
+  },
+  "tests/test_dynamic_case_email.py": {
+    "new": "acd0d7e09f3f6d960a9ed56eba951f0199970addaf510f5bb540323e1b9bc8b5",
+    "accepted": [
+      "1557c18d6bb551f196cb348c55da07bf58a7878faa61a770eeff74809ebd54b6"
+    ],
+    "allow_missing": false
+  },
+  "tests/test_recruiter_notifications.py": {
+    "new": "502c105edc79340d7b223bc684111c114e004dbf5a36a8d90c3ff0ff34e1c8aa",
     "accepted": [],
     "allow_missing": true
   }
