@@ -1,0 +1,34 @@
+{
+  "backend/models/candidate_form.py": {
+    "before": "99fdc05ca303a87f428a7060843b8e9c1b82e9dd1a8f95027bc47ebad3449756",
+    "after": "870884ce9b7918e8a98bea8d7577519c03e4eb50bbcca9956aa256a9c14f0986"
+  },
+  "backend/routes/candidate.py": {
+    "before": "9f5b3a508cbeaf0f5b6aa24e02ef10e230aaa451141a0ae9548b5791f47cd048",
+    "after": "e19291fe5c76403f3e1a1691650e5614f8805368585dd5def5ff925656c22694"
+  },
+  "backend/routes/review.py": {
+    "before": "685bbbdd6213a494377724c6de31fe30179f863a7500aa91b7c9f3a7f0caf8be",
+    "after": "eb83b55dd0dbc8324aeafad12a3652c6ddcb687e8296428a1d351cb5248e434e"
+  },
+  "backend/utils/gemini_original_policy.py": {
+    "before": "4bdc2dd6f41da366e0a8783ca815f6050f96aff1e6dc03a7b0e55b576afcd215",
+    "after": "1f0ea119543578a356865ddab8baf23e37b8f446c3b953ba365463d47155fb12"
+  },
+  "backend/utils/visual_document.py": {
+    "before": "3b4ee1032b323a409aecc960fc9b166269797b9fb8bbb6cff499caa441d69d67",
+    "after": "b519216e4aeb52b91e5ad9f2bdccc3ffeb7b0e25992f64c2073f438fbcea9fae"
+  },
+  "frontend/candidate_app.py": {
+    "before": "618150e7b766d697b1090efa9e82595e4a85b42426202860e8023d301e48a2d9",
+    "after": "fe35d19bedf05aaa9101da29b4f548e215a255f9266d2d2191722561291d484b"
+  },
+  "frontend/review_app.py": {
+    "before": "ad6f78ce556b06d765524cad79dde971db2f931b3d77075c34b0b3bca9cce523",
+    "after": "dd271df0422a6fcf0935c1fea9c791fc2bdd73c81935e99b134072a4a4a1e6fe"
+  },
+  "frontend/visual_panel.py": {
+    "before": "81d520853f75f725d19ff3131e44ec28830e66329803fb3a555240f3d72a7b20",
+    "after": "2e932e6c1599efa2d909e9b1d59767b45a40bc8a19a553af5a3bd3f5dd8c200a"
+  }
+}

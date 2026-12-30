@@ -20,7 +20,7 @@ def render_field_comparison(st,result):
         st.dataframe(table,hide_index=True,use_container_width=True)
     else:
         st.info("No configured text comparison for this document category. Inspect the original.")
-    st.caption("Text match/difference is not a verification result. Missing text may be an OCR or format limitation.")
+    st.caption("Text match/difference is not a verification result. Missing or ambiguous values may reflect document readability or extraction limits.")
 
 def render_field_report(st,report):
     summary=report.get("field_comparison_summary")
@@ -30,12 +30,12 @@ def render_field_report(st,report):
     counts=summary["counts"]
     with st.expander("Field-level comparison report",expanded=True):
         a,b,c,d=st.columns(4)
-        a.metric("Documents with Phase 15",summary["documents_with_phase15"])
+        a.metric("Documents with comparisons",summary["documents_with_phase15"])
         b.metric("Text matches",counts.get("Text match",0))
         c.metric("Text differences",counts.get("Text differs",0))
         d.metric("Not comparable",sum(v for k,v in counts.items() if k not in ("Text match","Text differs")))
         if summary["documents_without_phase15"]:
-            st.info(str(summary["documents_without_phase15"])+" historical review(s) do not have Phase 15 field counts.")
+            st.info(str(summary["documents_without_phase15"])+" historical review(s) do not have field comparison counts.")
         rows=[]
         for doc in report.get("documents",[]):
             x=doc.get("field_status_counts")

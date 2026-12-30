@@ -1,0 +1,2 @@
+"""SHA-256 fingerprints of supplied synthetic files only. No real identity data."""
+FIXTURES = {'094eccf19d3f46dd39a2799d13ba79b900749d3d637d9e1134ddf19533fe7e3b': 'Aadhaar_Card_Synthetic.png', '9b4c2319db30e5b0c5f764822186bacbededc78d4c47f48e6c4ec0c4ab2cc175': 'PAN_Card_Synthetic.pdf', '9469958b87fbcd68fb2c4fafcd25fc7ef5001085c037feb94eb73daea2263fee': 'Bachelors_Qualification_Certificate_Synthetic_Scan.pdf', 'f8766a499bbb732cb7648b6cb51530d1e67dff73fc9a6f19401d1263816033bd': 'PAN_Card_Synthetic.jpg'}

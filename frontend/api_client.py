@@ -53,8 +53,9 @@ def delete_candidate_document(token, document_id):
     return request_json("DELETE", f"/candidate/documents/{document_id}", token)
 
 
-def submit_candidate(token):
-    return request_json("POST", "/candidate/submit", token)
+def submit_candidate(token, processing_notice_version=None):
+    params = {"processing_notice_version": processing_notice_version} if processing_notice_version else {}
+    return request_json("POST", "/candidate/submit", token, params=params)
 
 
 def error_message(error):

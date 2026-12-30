@@ -64,6 +64,9 @@ RULES=[
  ("POST",rf"/recruiter/cases/{ID}/candidate-link",OPS,"rotate_candidate_link"),
  ("GET",rf"/review/cases/{ID}",ALL,"review_read"),
  ("POST",rf"/review/cases/{ID}/documents/{ID}",REVIEW,"review_analyze"),
+ ("GET",rf"/review/cases/{ID}/documents/{ID}/hr-comparison",ALL,"hr_comparison_read"),
+ ("POST",rf"/review/cases/{ID}/documents/{ID}/hr-comparison",ALL,"hr_comparison_record"),
+ ("GET",rf"/review/cases/{ID}/documents/{ID}/original",ALL,"hr_original_inspection"),
  ("GET",rf"/workflow/cases/{ID}/runs",ALL,"workflow_read"),
  ("POST",rf"/workflow/cases/{ID}/run",REVIEW,"workflow_run"),
  ("GET",r"/email/config",OPS,"email_config"),
@@ -95,6 +98,7 @@ RULES += [
  ("GET",rf"/closure/cases/{ID}/report",OPS,"closure_report"),
  ("GET",r"/vendor-portal/session","vendor","vendor_session"),
  ("GET",r"/vendor-portal/package","vendor","vendor_package"),
+ ("GET",r"/vendor-portal/generated-report","vendor","vendor_generate_report"),
  ("POST",r"/vendor-portal/item","vendor","vendor_item"),
  ("POST",r"/vendor-portal/signed-report","vendor","vendor_signed_report"),
 ]
@@ -119,3 +123,11 @@ RULES += [
  ("GET",rf"/case-workspace/cases/{ID}/pdf",OPS,"case_workspace_export"),
 ]
 # PHASE19_INTEGRATION
+
+RULES += [
+ ("GET",rf"/original-vendor/cases/{ID}",OPS,"original_vendor_status"),
+ *[("POST",rf"/original-vendor/cases/{ID}/"+suffix,OPS,"original_vendor_"+suffix)
+   for suffix in ("prepare","approve","revoke","close")],
+ ("GET",rf"/original-vendor/cases/{ID}/access-code",OPS,"original_vendor_access_code"),
+ ("GET",rf"/original-vendor/cases/{ID}/report",OPS,"original_vendor_report"),
+]

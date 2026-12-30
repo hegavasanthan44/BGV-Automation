@@ -1,10 +1,11 @@
-"""Professional recruiter case workspace. Read-only; existing action pages are retained."""
+"""Case-level journey and focused sections; existing authorized actions are retained."""
 import pandas as pd
 import requests
 import streamlit as st
 from urllib.parse import quote
 from staff_auth import staff_get
 from api_client import error_message, get_case, regenerate_link
+from journey_panel import render_journey
 BASE="http://127.0.0.1:8000/case-workspace"
 
 def fetch(path,**kwargs):
@@ -109,108 +110,167 @@ def render_case_workspace():
             table(filtered,{"candidate":"Candidate","company":"Company","vendor":"Vendor","stage":"Stage","registered":"Registered"},status="Stage")
         path="/cases/"+quote(cid,safe="")
         p=fetch(path).json();case=p["case"]
-        st.divider();st.subheader(case["candidate"])
-        st.write(case["company"],"·",case["bgv_type"],"·",case["vendor"])
-        st.code(cid,language=None)
-        if case["closed"]:st.success("Background verification completed — test record")
-        elif case["stage"] in ("Closure record needs review","Correction requested","Vendor access revoked"):st.warning(case["stage"])
-        else:st.info(case["stage"])
-        if case["stored_status"]=="Completed" and not case["closed"]:st.warning("Stored completion and supporting records are inconsistent; inspect Vendor Closure.")
-        a,b,c,d=st.columns(4)
-        a.metric("Documents reviewed",f'{case["reviewed"]}/{case["documents"]}')
-        b.metric("Missing mandatory labels",len(case["missing"]))
-        c.metric("Vendor items passed",f'{case["vendor_passed"]}/{case["vendor_total"]}')
-        d.metric("Workflow", "Current" if case["workflow_current"] else "Awaiting / stale")
-        steps=[("Registered",True),("Form saved",case.get("form_saved",False)),("Submitted",case["submitted"]),("Workflow",case["workflow_current"]),
-               ("Package",case["package_current"]),("Signed report",case["signed_report_recorded"]),("Closed",case["closed"])]
-        cols=st.columns(len(steps))
-        for col,(name,ok) in zip(cols,steps):
-            with col:
-                if ok:st.success("✓ "+name)
-                else:st.caption("○ "+name)
+        st.divider()
+        left,right=st.columns([3,2])
+        with left:
+            st.subheader(case["candidate"])
+            st.caption(cid+" · "+case["company"]+" · "+case["bgv_type"])
+        with right:
+            st.caption("Recorded case status")
+            if case["closed"]:st.success("Background verification completed — test record")
+            elif case["stage"] in ("Closure record needs review","Correction requested","Vendor access revoked","Policy review required"):
+                st.warning(case["stage"])
+            else:st.info(case["stage"])
+        if case["stored_status"]=="Completed" and not case["closed"]:
+            st.warning("Stored completion and supporting records are inconsistent; inspect Reports & closure.")
+        render_journey(st,p)
         with st.sidebar:
             st.divider()
             sidebar_activity(cid)
-        if case["missing"]:st.warning("Missing mandatory upload labels: "+", ".join(case["missing"]))
-        st.caption("Each milestone is a saved activity, not a verification decision. Approved sharing and independent human checks still apply.")
-        section=st.radio("Case sections",["Documents & AI","Corrections","Vendor & closure","Activity & email","Reports"],
-                         horizontal=True,key="workspace_section_"+cid,label_visibility="collapsed")
-        if section=="Documents & AI":
+        tabs=["Documents","Case details","Vendor","Discrepancies","Reports & closure","Email","Audit history"]
+        nav_key="journey_section_"+cid
+        destination=st.session_state.pop("journey_destination_"+cid,None)
+        if destination in tabs:st.session_state[nav_key]=destination
+        if hasattr(st,"segmented_control"):
+            section=st.segmented_control("Case sections",tabs,default="Documents",
+                key=nav_key,label_visibility="collapsed") or "Documents"
+        else:
+            section=st.radio("Case sections",tabs,horizontal=True,key=nav_key,label_visibility="collapsed")
+        def go_to(destination):
+            st.session_state["journey_destination_"+cid]=destination
+        if section=="Documents":
+            # Policy-assigned vendor is not an editable routing address. The existing
+            # backend remains responsible for package approval and dispatch.
+            with st.container(border=True):
+                a,b,c=st.columns([1.5,2.4,1.4])
+                with a:
+                    st.caption("Assigned vendor")
+                    st.markdown("**"+case["vendor"]+"**")
+                    st.caption("From company policy")
+                with b:
+                    st.caption("Handoff readiness")
+                    if case["missing"]:st.warning(f'{len(case["missing"])} mandatory document(s) outstanding')
+                    elif not case["submitted"]:st.info("Awaiting candidate submission")
+                    elif not case["workflow_current"]:st.info("Awaiting current AI workflow")
+                    elif not case["package_current"]:st.info("Awaiting current handoff package")
+                    else:st.write(case["stage"])
+                with c:
+                    st.caption("Next action")
+                    st.button("Review vendor handoff",key="goto_vendor_"+cid,use_container_width=True,
+                              type="primary",on_click=go_to,args=("Vendor",))
+            if case["missing"]:
+                st.caption("Missing mandatory labels: "+", ".join(case["missing"]))
             docs=p["documents"]
             from ai_review_panel import render_ai_checklist
             render_ai_checklist(st,p,cid)
             st.divider()
-            st.subheader("Inspect saved document observations")
+            st.subheader("Inspect a document")
             if docs:
+                by_doc={x["document_id"]:x for x in docs}
+                key=st.selectbox("Select file to inspect",list(by_doc),
+                    format_func=lambda x:by_doc[x]["category"]+" — "+by_doc[x]["filename"],key="p19_doc_"+cid)
+                x=by_doc[key]
+                st.caption("Extraction: "+x["method"]+" · "+x["quality"])
+                table(x["fields"],{"field":"Field","form":"Saved form","document":"Document text",
+                    "observation":"Observation","reason":"Reason"},status="Observation")
+                if case["submitted"]:
+                    from hr_comparison_panel import render_hr_comparison
+                    render_hr_comparison(st,cid,key,prefix="case_workspace",expanded=True)
+                else:st.info("Private document review becomes available after the candidate finalizes the submission.")
                 with st.expander("Technical analysis and upload observations"):
                     st.caption("Historical reviews may use earlier comparison rules.")
-                    if not case["package_current"]:st.caption("Saved vendor entries are historical until the current package is verified.")
-                    table(docs,{"category":"Document","filename":"File","provider":"Provider","category_observation":"Category","matches":"Text matches",
-                               "differences":"Text differences","not_comparable":"Not comparable","vendor_state":"Vendor entry"},status="Category")
+                    table(docs,{"category":"Document","filename":"File","provider":"Provider",
+                        "category_observation":"Category","matches":"Text matches","differences":"Text differences",
+                        "not_comparable":"Not comparable"},status="Category")
                     table(docs,{"category":"Upload slot","filename":"File","upload_detected":"Preflight detected",
                         "filename_hint":"Filename clue","upload_check":"Upload observation"},status="Upload observation")
-                by_doc={x["document_id"]:x for x in docs}
-                key=st.selectbox("Inspect document fields",list(by_doc),format_func=lambda x:by_doc[x]["category"]+" — "+by_doc[x]["filename"],key="p19_doc_"+cid)
-                x=by_doc[key]
-                st.write("Extraction method:",x["method"]," · Quality:",x["quality"])
-                table(x["fields"],{"field":"Field","form":"Saved form","document":"Extracted value","observation":"Observation","reason":"Reason"},status="Observation")
-                st.caption("Text matches do not establish authenticity or identity. Missing values may reflect extraction limitations.")
-        elif section=="Corrections":
+            else:st.info("No documents uploaded yet.")
+        elif section=="Case details":
+            st.subheader("Case information")
+            registration=get_case(cid)
+            submission=registration.get("candidate_submission",{})
+            table([{"Field":"Candidate","Value":case["candidate"]},
+                   {"Field":"Case reference","Value":cid},{"Field":"Company","Value":case["company"]},
+                   {"Field":"BGV type","Value":case["bgv_type"]},{"Field":"Assigned vendor","Value":case["vendor"]},
+                   {"Field":"Registered","Value":case["registered"]},
+                   {"Field":"Candidate email","Value":registration.get("candidate_email","—")},
+                   {"Field":"Recruiter email","Value":registration.get("recruiter_email","—")},
+                   {"Field":"Vendor email (registered)","Value":registration.get("vendor_email","—")},
+                   {"Field":"Digital form","Value":"Saved" if case.get("form_saved") else "Not saved"},
+                   {"Field":"Final submission","Value":submission.get("submitted_at") or "Not submitted"}])
+            st.caption("Registered email addresses are not necessarily the approved email route; check Email for actual recipients.")
+            a,b,c,d=st.columns(4)
+            a.metric("Documents reviewed",f'{case["reviewed"]}/{case["documents"]}')
+            b.metric("Missing mandatory labels",len(case["missing"]))
+            c.metric("Vendor items passed",f'{case["vendor_passed"]}/{case["vendor_total"]}')
+            d.metric("Workflow","Current" if case["workflow_current"] else "Awaiting / stale")
+            st.write("Latest workflow:",p.get("workflow",{}).get("saved_at") or "Not recorded")
+            st.write("Current case stage:",case["stage"])
+        elif section=="Discrepancies":
             from correction_panel import render_correction_panel
             render_correction_panel(case_id=cid)
-        elif section=="Vendor & closure":
-            st.write("Recorded vendor stage:",p["vendor_stage"])
-            if not case["package_current"]:st.warning("Package is not current; any saved vendor results below must be treated as historical until reviewed.")
+        elif section=="Vendor":
+            st.subheader("Assigned vendor")
+            st.write(case["vendor"],"·",case["company"],"·",p["vendor_stage"])
+            if not case["package_current"]:
+                st.warning("A current package is required. Any earlier vendor results are historical.")
             table(p["vendor_items"],{"kind":"Type","label":"Item","status":"Human result","comment":"Vendor comment"},status="Human result")
-            r=p["signed_report"]
-            if r:
-                st.write("Stored signed report:",r["filename"]);st.write("Stored:",r["stored_at"]);st.code(r["sha256"],language=None)
-            elif p["signed_report_record_missing"]:st.warning("Signed report reference exists but matching report metadata is missing.")
-            else:st.info("No signed report associated with current closure.")
-            if p["closed_at"]:st.write("Recorded closure:",p["closed_at"]," · Staff:",p["closed_by"])
-            st.divider()
             from closure_panel import render_closure_panel
-            render_closure_panel(case_id=cid)
-            if p["routing_mode"]=="legacy_test":
-                with st.expander("Legacy manual vendor handoff"):
-                    if st.checkbox("Show manual handoff controls",key="show_legacy_vendor_"+cid):
-                        from vendor_panel import render_vendor_panel
-                        render_vendor_panel(case_id=cid)
-        elif section=="Activity & email":
-            st.write("Routing mode:",p["routing_mode"].replace("_"," "))
+            render_closure_panel(case_id=cid,section="vendor")
+            if p["routing_mode"]=="legacy_test" and not p.get("original_vendor_mode"):
+                if st.checkbox("Show legacy manual handoff controls",key="show_legacy_vendor_"+cid):
+                    from vendor_panel import render_vendor_panel
+                    render_vendor_panel(case_id=cid)
+            st.button("Open reports & closure",key="goto_reports_"+cid,on_click=go_to,args=("Reports & closure",))
+        elif section=="Email":
+            st.subheader("Case communication")
+            if p.get("original_vendor_mode"):
+                st.write("Candidate/recruiter routing:",p["routing_mode"].replace("_"," "))
+                st.caption("Original vendor invitation and signed-report request use the separately authorized registered vendor email, with no CC.")
+            else:
+                st.write("Routing mode:",p["routing_mode"].replace("_"," "))
             table(p["messages"],{"event":"Event","subject":"Subject","to":"To","cc":"CC","status":"Status","updated_at":"Updated (IST)"},status="Status")
             st.caption("Sent indicates Gmail acceptance, not confirmed delivery.")
-            st.subheader("Agent execution")
-            table(p.get("agent_jobs",[]),{"action":"Task","state":"State","attempts":"Attempts","detail":"Outcome","updated_at":"Updated (IST)"},status="State")
-            if not p["agent_enrolled"]:st.warning("Legacy case has not been enrolled. Use advanced controls in Monitoring & Reports.")
-            st.subheader("Activity timeline")
-
-            table(p["timeline"],{"time":"Time (IST)","module":"Module","event":"Activity","status":"Recorded state"})
-            st.caption("Most recent 200 recorded activity entries. This is not a complete immutable audit log.")
             with st.expander("Candidate access and manual communication"):
-                st.caption("Automatic invitations use a managed private link. Rotating an existing link invalidates the previous one and may stop automatic reminders; only use for recovery.")
+                st.caption("Rotating a private link invalidates the previous one. Only use for recovery.")
                 if not case["submitted"]:
                     if p["agent_enrolled"]:
                         st.info("Managed case: use the invitation from the authorized test inbox. Avoid rotating the link during automation.")
                     elif st.button("Generate / replace private candidate link",key="rotate_"+cid):
                         st.session_state["rotated_link"]={"case_id":cid,**regenerate_link(cid)}
                     rotated=st.session_state.get("rotated_link",{})
-                    if rotated.get("case_id")==cid:
-                        st.code(rotated["candidate_link"],language=None)
+                    if rotated.get("case_id")==cid:st.code(rotated["candidate_link"],language=None)
                 if st.checkbox("Show manual email controls",key="manual_email_"+cid):
                     from email_panel import render_email_panel
                     render_email_panel(case_id=cid)
-        elif section=="Reports":
+        elif section=="Audit history":
+            st.subheader("Case activity")
+            table(p["timeline"],{"time":"Time (IST)","module":"Module","event":"Activity","status":"Recorded state","actor":"Recorded by"})
+            st.caption("Most recent 200 saved activities, including HR notes. This is not a complete immutable audit log.")
+            st.subheader("Agent execution")
+            table(p.get("agent_jobs",[]),{"action":"Task","state":"State","attempts":"Attempts","detail":"Outcome","updated_at":"Updated (IST)"},status="State")
+            if not p["agent_enrolled"]:
+                st.warning("Legacy case has not been enrolled. Use advanced controls in Monitoring & Reports.")
+        elif section=="Reports & closure":
+            r=p["signed_report"]
+            if r:
+                st.write("Stored signed report:",r["filename"])
+                st.caption("Stored: "+str(r["stored_at"]))
+            elif p["signed_report_record_missing"]:
+                st.warning("Signed report reference exists but matching metadata is missing.")
+            from closure_panel import render_closure_panel
+            render_closure_panel(case_id=cid,section="reports")
+            st.divider()
             st.subheader("Consolidated case report")
-            st.write("Includes progress, document observations, corrections, vendor results, signed-report metadata, communication history and timeline.")
+            st.caption("Includes saved progress, document observations, corrections, vendor results, signed-report metadata, communication and timeline.")
             detail=st.checkbox("Include candidate name, comparison values, filenames and free-text vendor comments",key="p19_details_"+cid)
             consent=st.checkbox("I confirm this report contains synthetic test data only and is authorized for local export.",key="p19_export_"+cid)
-            st.caption("Email addresses, access links, document bytes and message bodies are not included. Default export omits detailed values.")
+            st.caption("Email addresses, access links, document bytes and message bodies are excluded. Default export omits detailed values.")
             if consent:
                 if st.button("Prepare PDF report",key="p19_prepare_"+cid):
                     r=fetch(path+"/pdf",params={"confirm":True,"include_details":detail})
                     st.download_button("Download consolidated BGV report",data=r.content,file_name="BGV_Case_Summary_TEST.pdf",mime="application/pdf",key="p19_report_"+cid)
-            st.caption("Export is a fresh saved snapshot; report generation does not change candidate or vendor records.")
+            st.caption("Report generation does not change candidate or vendor records.")
         if any(p["limits"].get(k) for k in ("corrections_truncated","messages_truncated","reports_truncated")):
             st.warning("One or more history sections are limited to their latest 200 records.")
     except requests.RequestException as exc:

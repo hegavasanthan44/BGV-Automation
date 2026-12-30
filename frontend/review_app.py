@@ -1,11 +1,13 @@
 """Phase 3 reviewer UI. Replace frontend/review_app.py only."""
 from ocr_panel import render_document_ocr
+from hr_comparison_panel import render_hr_comparison
 from staff_auth import staff_request
 from html import escape
 import requests
 import streamlit as st
 from api_client import get_all_cases, error_message
 from workflow_panel import render_workflow_panel
+from visual_panel import render_visual, visual_available, visual_warning
 
 st.set_page_config(page_title="BGV Document Review", page_icon="📄", layout="wide")
 
@@ -110,6 +112,12 @@ def queue_status(result):
         return "Pending", "gray"
     if has_difference(result):
         return "Difference found", "amber"
+    if result.get("analysis_status") == "completed" and result.get("provider") == "Gemini multimodal":
+        if any(r.get("observation")=="Not comparable" for r in result.get("comparisons",[])) or result.get("suggested_type")=="Unknown":
+            return "Gemini reviewed — inspect", "amber"
+        return "Gemini reviewed", "blue"
+    if result.get("analysis_status")=="unavailable":
+        return "Analysis unavailable", "amber"
     if result.get("text_length", 0) == 0 or result.get("suggested_type") == "Unknown":
         return "Manual inspection", "amber"
     return "Analyzed", "blue"
@@ -125,12 +133,12 @@ def kpi(label, value, note, color="#2563EB"):
     st.markdown(f'<div class="bgv-kpi" style="border-left-color:{color}"><div class="kpi-title">{safe(label)}</div><div class="kpi-number">{safe(value)}</div><div class="kpi-note">{safe(note)}</div></div>', unsafe_allow_html=True)
 
 def api(method, path, **kwargs):
-    response = staff_request(method, URL + path, timeout=180, **kwargs)
+    response = staff_request(method, URL + path, timeout=600, **kwargs)
     response.raise_for_status()
     return response.json()
 
 st.markdown('<div class="bgv-header"><h1>BGV Document Review</h1><p>Recruiter Workspace · Document Extraction and Comparison · Test environment</p></div>', unsafe_allow_html=True)
-st.warning("Local prototype: confirm fictional candidate data only. Never send real employee records to Gemini.")
+st.caption("Document analysis only. Gemini visual analysis of supplied fictional samples or authorized original documents. Human inspection required.")
 
 if st.session_state.pop("review_saved_notice", False):
     st.success("Analysis saved successfully. The document list has been refreshed.")
@@ -154,23 +162,30 @@ try:
         if st.button("Refresh", use_container_width=True):
             st.rerun()
 
-    docs = api("GET", f"/review/cases/{cid}")["documents"]
+    review_info=api("GET", f"/review/cases/{cid}")
+    docs=review_info["documents"]
+    pilot=review_info.get("original_pilot",False)
+    original_enabled=review_info.get("gemini_original_enabled",False)
     if not docs:
         st.info("No documents available for this case.")
         st.stop()
-    render_workflow_panel(cid, docs)
+    render_workflow_panel(cid, docs, review_info)
     
     total = len(docs)
-    analyzed = sum(d["result"] is not None for d in docs)
+    analyzed = sum(
+        bool((d["result"] or {}).get("analysis_status")=="completed"
+             or ((d["result"] or {}).get("analysis_status") not in ("unavailable","completed")
+                 and ((d["result"] or {}).get("text_length") or 0)>0))
+        for d in docs)
     pending = total - analyzed
     differences = sum(has_difference(d["result"]) for d in docs)
     metric_cols = st.columns(4)
     with metric_cols[0]:
         kpi("Total documents", total, "Received from candidate")
     with metric_cols[1]:
-        kpi("Analyzed", analyzed, "Analysis records saved", "#16A34A")
+        kpi("Analyzed", analyzed, "Completed document analyses", "#16A34A")
     with metric_cols[2]:
-        kpi("Pending analysis", pending, "Not analyzed yet", "#64748B")
+        kpi("Pending / unavailable", pending, "No completed analysis", "#64748B")
     with metric_cols[3]:
         kpi("With differences", differences, "Require human inspection", "#CA8A04")
 
@@ -196,14 +211,39 @@ try:
         st.markdown('<div class="bgv-card"><div class="bgv-scroll"><table class="bgv-table"><thead><tr><th>Uploaded document</th><th>Suggested category</th><th>Analysis status</th></tr></thead><tbody>' + "".join(rows) + '</tbody></table></div></div>', unsafe_allow_html=True)
 
         st.subheader("Analysis controls")
-        consent = st.checkbox("I confirm this case contains only fictional test data and dummy documents.", key=f"review_synthetic_{cid}")
-        mode = st.radio("Analysis method", ["Local extraction and rules", "Gemini (synthetic text only)"], key=f"review_mode_{cid}")
-        if mode.startswith("Gemini"):
-            st.info("Only marked dummy document text (up to 8,000 characters) is sent to Google. The saved BGV form stays local.")
-        one, all_local = st.columns(2)
-        run = one.button("Analyze selected document", type="primary", use_container_width=True, disabled=not consent)
-        run_all = all_local.button("Analyze all locally", use_container_width=True, disabled=not consent)
-        st.caption("Analyze all locally reruns every document and replaces its previous analysis, including Gemini observations.")
+        consent = st.checkbox("I am authorized to review this document-analysis pilot." if pilot else "I confirm this case contains only fictional test data and dummy documents.", key=f"review_synthetic_{cid}")
+        mode = "Gemini Multimodal Analysis"
+        st.caption("Automatic results are displayed when the worker finishes. Manual reanalysis is optional.")
+        if pilot and not review_info.get("visual_original_enabled", False):
+            st.info("Original-file Gemini analysis is not yet available. The following requirements must be met:")
+            requirements=review_info.get("visual_requirements", {})
+            labels={"case_authorized":"Case authorized for original documents",
+                    "paid_deployment_confirmed":"Approved paid Gemini deployment",
+                    "original_api_key_configured":"Original-document API key configured",
+                    "gemini_model_configured":"Gemini model configured",
+                    "gemini_enabled":"Gemini enabled",
+                    "local_only_disabled":"Local-only mode disabled",
+                    "whole_file_processing_enabled":"Whole-file processing enabled",
+                    "candidate_text_consent":"Candidate text processing consent",
+                    "candidate_whole_file_consent":"Candidate whole-file processing consent",
+                    "automatic_original_configured":"Organization-authorized automatic Gemini processing",
+                    "automatic_notice_recorded":"Automatic processing notice recorded at final submission"}
+            for key,label in labels.items():
+                st.caption(("Met: " if requirements.get(key) else "Required: ") + label)
+            st.caption("For the automatic mode, the candidate only needs to submit using the current portal notice. For older finalized cases without notice or prior consent, obtain a new authorized submission; do not modify old consent records.")
+        visual_mode=visual_available(review_info)
+        visual_confirmed=False
+        if visual_mode:
+            st.info(visual_warning(pilot))
+            visual_confirmed=st.checkbox(
+                "I explicitly authorize sending this selected file's raw bytes under the displayed mode.",
+                key=f"visual_confirm_{cid}_{selected}")
+        elif not visual_available(review_info):
+            st.caption("Visual mode unavailable: check Gemini key/model, automation flag, local-only mode or separate whole-file authorization.")
+        run = st.button("Reanalyze selected with Gemini", type="primary", use_container_width=True,
+                        disabled=not (consent and visual_mode and visual_confirmed))
+        run_all = False
+        st.caption("Manual reanalysis sends the selected original file again. To update comparisons from existing Gemini results without another request, use the workflow's saved-analysis mode.")
 
     with detail_col:
         st.subheader("Document observations")
@@ -211,7 +251,9 @@ try:
         result = doc["result"]
 
         if result:
+            render_visual(st, result)
             render_document_ocr(st, result)
+            render_hr_comparison(st, cid, selected, prefix="review")
             label, style = queue_status(result)
             values = [
                 ("Declared category", result.get("declared_type")),
@@ -219,28 +261,28 @@ try:
                 ("Extraction method", result.get("extraction_method")),
                 ("Analysis provider", result.get("provider")),
                 ("Label observation", result.get("type_observation")),
-                ("Extracted characters", result.get("text_length")),
             ]
             details = "".join(f'<div><small>{safe(k)}</small><strong>{safe(v)}</strong></div>' for k, v in values)
             st.markdown(f'<div class="bgv-card"><div class="section-title">{safe(doc["document_type"])} {badge(label, style)}</div><div class="muted">{safe(doc["filename"])}</div><div class="bgv-detail">{details}</div><div class="muted">Human review required — not an official verification decision.</div></div>', unsafe_allow_html=True)
-            st.markdown("**Information comparison**")
-            comparison_rows = []
-            for row in result.get("comparisons", []):
-                status, style = compare_status(row.get("observation"))
-                field = str(row.get("field", "")).replace("_", " ").title()
-                comparison_rows.append(f'<tr><td>{safe(field)}</td><td>{safe(row.get("form_value"))}</td><td>{safe(row.get("document_value"))}</td><td>{badge(status, style)}</td></tr>')
-            if comparison_rows:
-                st.markdown('<div class="bgv-card"><div class="bgv-scroll"><table class="bgv-table"><thead><tr><th>Field</th><th>BGV form</th><th>Document</th><th>Observation</th></tr></thead><tbody>'+"".join(comparison_rows)+'</tbody></table></div></div>', unsafe_allow_html=True)
-            else:
-                st.info("No comparable fields were extracted.")
+            if not result.get("field_comparison_version"):
+                st.markdown("**Information comparison**")
+                comparison_rows = []
+                for row in result.get("comparisons", []):
+                    status, style = compare_status(row.get("observation"))
+                    field = str(row.get("field", "")).replace("_", " ").title()
+                    comparison_rows.append(f'<tr><td>{safe(field)}</td><td>{safe(row.get("form_value"))}</td><td>{safe(row.get("document_value"))}</td><td>{badge(status, style)}</td></tr>')
+                if comparison_rows:
+                    st.markdown('<div class="bgv-card"><div class="bgv-scroll"><table class="bgv-table"><thead><tr><th>Field</th><th>BGV form</th><th>Document</th><th>Observation</th></tr></thead><tbody>'+"".join(comparison_rows)+'</tbody></table></div></div>', unsafe_allow_html=True)
+                else:
+                    st.info("No comparable fields were extracted.")
             for note in result.get("notes", []):
                 st.info(note)
             if has_difference(result):
                 st.warning("A label or field differs. Inspect the original document before deciding what it means.")
             else:
-                st.caption("No differing compared value was reported. Missing fields, OCR limitations and document authenticity still require review.")
+                st.caption("No differing compared value was reported. Missing or ambiguous fields and document authenticity still require review.")
         else:
-            st.info("This document has not been analyzed. Confirm the synthetic-data checkbox and analyze it to display results.")
+            st.info("This document has not been analyzed. Wait for automatic processing or request an eligible manual analysis.")
         st.caption("Text agreement is not identity verification. This tool does not clear or reject candidates.")
 
     if run or run_all:
@@ -250,7 +292,9 @@ try:
         for i, doc_id in enumerate(ids):
             progress_text.text(f"Analyzing {i + 1} of {len(ids)}: {targets[doc_id]['document_type']}")
             api("POST", f"/review/cases/{cid}/documents/{doc_id}",
-                json={"synthetic_only": True, "use_gemini": bool(run and not run_all and mode.startswith("Gemini"))})
+                json={"synthetic_only": not pilot, "original_pilot":pilot, "use_gemini": bool(run and not run_all and mode.startswith("Gemini")),
+                      "analysis_engine": "local" if run_all or not mode.startswith("Gemini") else "visual" if visual_mode else "legacy",
+                      "visual_confirmed": bool(visual_confirmed and not run_all)})
             progress.progress((i + 1) / len(ids))
         st.session_state["review_saved_notice"] = True
         st.rerun()

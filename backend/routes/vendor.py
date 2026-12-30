@@ -1,5 +1,6 @@
 """Local fictional vendor handoff; API actions are usable by future orchestration."""
 from backend.utils.company_collection_service import include_company_form
+from backend.utils import gemini_original_policy as original_ai
 from backend.utils.company_policy_service import require_collection_ready
 from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, File, Form, UploadFile
@@ -45,6 +46,8 @@ def case_lock(db, cid, allow_phase11_prepare=False):
         raise HTTPException(404, "Case not found.")
     from backend.utils.closure_service import freeze_guard
     freeze_guard(db, cid)
+    from backend.utils.original_vendor_service import deny_original
+    deny_original(db,cid)
     if not allow_phase11_prepare:
         from backend.utils.correction_guard import guard_legacy_handoff
         guard_legacy_handoff(db,cid)
@@ -55,6 +58,9 @@ def current_manifest(db, case):
     sub = db.get(CandidateSubmission, case.case_id)
     if not sub or not sub.submitted_at:
         raise HTTPException(409, "Finalize candidate submission first.")
+    from backend.utils.original_vendor_service import is_original_case
+    if is_original_case(db,case.case_id):
+        raise HTTPException(409,"Original-document pilot stops at document analysis. Fictional vendor export is not authorized.")
     run = db.scalar(select(WorkflowRun).where(WorkflowRun.case_id == case.case_id)
                     .order_by(WorkflowRun.created_at.desc(), WorkflowRun.run_id.desc()).limit(1))
     if run is None or sub.updated_at > run.created_at:
@@ -230,6 +236,8 @@ def upload_report(cid: str, synthetic_only: bool = Form(False), file: UploadFile
 @router.post("/cases/{cid}/reports/{rid}/download")
 def report_download(cid: str, rid: str, req: Confirm, db: Session = Depends(get_db)):
     guard(req.synthetic_only)
+    from backend.utils.original_vendor_service import deny_original
+    deny_original(db,cid)
     row = db.scalar(select(VendorReport).where(VendorReport.case_id == cid, VendorReport.report_id == rid))
     if row is None:
         raise HTTPException(404, "Report not found.")

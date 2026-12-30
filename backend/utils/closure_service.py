@@ -70,7 +70,7 @@ def accepted(db,row,event):
     m=mail_row(db,row,event)
     return bool(m and m.status=="Sent")
 
-def access(db,token):
+def access(db,token,code=''):
     digest=digest_token(token)
     if not digest:
         raise HTTPException(401,"Private vendor link required.")
@@ -79,11 +79,19 @@ def access(db,token):
         raise HTTPException(401,"Vendor link invalid.")
     case=lock_case(db,cid)
     row=row_for(db,cid)
-    if row.token_hash!=digest or row.revoked or row.closed_at or row.expires_at<=now():
+    if row.token_hash!=digest or row.revoked or row.closed_at or not row.expires_at or row.expires_at<=now():
         raise HTTPException(401,"Vendor link expired, revoked or closed.")
     if not accepted(db,row,INVITE):
         raise HTTPException(409,"Vendor invitation has not been recorded as accepted.")
-    handoff=fresh(db,case,row)
+    from backend.utils import original_vendor_service as ov
+    from backend.utils import original_vendor_policy as op
+    if ov.is_original_case(db,cid):
+        grant=ov.bound_grant(db,case,row)
+        if not op.code_matches(code,grant.code_hash):
+            raise HTTPException(401,"Separate vendor access code required.")
+        handoff=ov.fresh(db,case,db.get(VendorHandoff,cid),row.fingerprint)
+    else:
+        handoff=fresh(db,case,row)
     return case,row,handoff
 
 def new_grant(db,case,row,expected):
@@ -126,6 +134,8 @@ def next_event(db,row):
     return None
 
 def eligible(db,row):
+    from backend.utils.original_vendor_service import is_original_case
+    if is_original_case(db,row.case_id):return False
     control=db.get(AgentControl,1)
     enrollment=db.get(AgentEnrollment,row.case_id)
     try:
@@ -153,35 +163,47 @@ def message(row,event):
 def send_one(db,cid):
     case=lock_case(db,cid)
     row=row_for(db,cid)
+    from backend.models.original_vendor import OriginalVendorGrant
+    from backend.utils import original_vendor_service as ov, original_vendor_policy as op
+    original=bool(db.get(OriginalVendorGrant,cid))
+    eligible_for_send=ov.ready if original else eligible
+    def current(case,row):
+        return ov.fresh(db,case,db.get(VendorHandoff,cid),row.fingerprint) if original else fresh(db,case,row)
     action=next_event(db,row)
-    if not action or not eligible(db,row):
+    if not action or not eligible_for_send(db,row):
         db.rollback();return
-    handoff=fresh(db,case,row)
+    handoff=current(case,row)
     if (action==INVITE and handoff.stage!="Approved") or (action==SIGNED and handoff.stage!="Handoff recorded"):
         db.rollback();return
     if db.get(roles.RoleEmailRoute,cid) and db.scalar(select(EmailLog.email_id).where(
             EmailLog.case_id==cid,EmailLog.event==action,EmailLog.status.in_(["Reserved","Uncertain - inspect Sent"])).limit(1)):
         db.rollback();return
     # Prepare MIME and OAuth before persisting external intent. No send has occurred.
-    subject,body=message(row,action)
+    if original:
+        target=ov.bound_grant(db,case,row).recipient
+        cc=None
+        subject,body=op.message(action,token_for(row))
+    else:
+        target,cc=row.test_to,row.test_cc
+        subject,body=message(row,action)
     service=get_service()
-    raw=build_raw_email(row.test_to,subject,body,cc=row.test_cc)
+    raw=build_raw_email(target,subject,body,cc=cc)
     key=email_key(row,action)
     eid,jid=str(uuid4()),str(uuid4())
-    db.add(EmailLog(email_id=eid,case_id=cid,event=action,recipient=row.test_to,
+    db.add(EmailLog(email_id=eid,case_id=cid,event=action,recipient=target,
                subject=subject,dedupe_key=key,status="Reserved"))
     db.flush()
-    record_cc(db,eid,row.test_cc)
+    if cc:record_cc(db,eid,cc)
     db.add(AgentJob(job_id=jid,case_id=cid,action=action,dedupe_key=key,state="Running",
-                    attempts=1,detail="Test email reserved; no automatic replay."))
+                    attempts=1,detail="Vendor email reserved; no automatic replay."))
     db.commit()
     # Reacquire case lock and recheck grant/inventory/authorization after reservation.
     # Hold this lock during the provider call (case mutations wait).
     try:
         case=lock_case(db,cid)
         row=row_for(db,cid)
-        handoff=fresh(db,case,row)
-        valid=(eligible(db,row) and not row.revoked and not row.closed_at and row.expires_at>now()
+        handoff=current(case,row)
+        valid=(eligible_for_send(db,row) and not row.revoked and not row.closed_at and row.expires_at>now()
                and email_key(row,action)==key and
                ((action==INVITE and handoff.stage=="Approved") or
                 (action==SIGNED and handoff.stage=="Handoff recorded" and all_passed(row.items)
@@ -203,15 +225,15 @@ def send_one(db,cid):
         job.state="Needs review";job.detail="Gmail outcome uncertain. Inspect Sent; never retry blindly.";job.updated_at=now()
         db.commit();return
     email.status="Sent";email.gmail_message_id=mid;email.updated_at=now()
-    job.state="Succeeded";job.detail="Gmail accepted test email; delivery not verified.";job.updated_at=now()
+    job.state="Succeeded";job.detail=("Gmail accepted authorized vendor email; delivery not verified." if original else "Gmail accepted test email; delivery not verified.");job.updated_at=now()
     if action==INVITE:
         handoff.stage="Handoff recorded"
         handoff.checks=[{**c,"state":"Requested"} for c in handoff.checks]
         case.vendor_status="In Progress"
         case.overall_status="Vendor Verification"
-        vendor.event(db,handoff,"Phase 10 test handoff accepted",{"email_id":eid})
+        vendor.event(db,handoff,"Original vendor invitation accepted" if original else "Phase 10 test handoff accepted",{"email_id":eid})
     else:
-        vendor.event(db,handoff,"Signed test report requested",{"email_id":eid})
+        vendor.event(db,handoff,"Original signed report requested" if original else "Signed test report requested",{"email_id":eid})
     row.updated_at=now()
     db.commit()
 
@@ -226,7 +248,9 @@ def closure_tick(db):
     for cid in cids:
         try:
             row=row_for(db,cid)
-            pending=next_event(db,row) and eligible(db,row)
+            from backend.models.original_vendor import OriginalVendorGrant
+            from backend.utils.original_vendor_service import ready
+            pending=next_event(db,row) and (ready(db,row) if db.get(OriginalVendorGrant,cid) else eligible(db,row))
             db.rollback()
             if pending:
                 send_one(db,cid)

@@ -33,6 +33,7 @@ def compact_observation(doc, result, source, gemini_requested=False):
         "declared_type": doc["document_type"],
         "suggested_type": result.get("suggested_type", "Unknown"),
         "provider": result.get("provider", "Unknown"),
+        "analysis_status": result.get("analysis_status", "historical"),
         "source": source,
         "gemini_requested": gemini_requested,
         "label_differs": label_differs,
@@ -53,6 +54,8 @@ def summarize(state):
     return {
         "total_documents": len(state["documents"]),
         "analyzed_documents": len(rows),
+        "gemini_completed_documents": sum(r.get("analysis_status") == "completed" and r["provider"] == "Gemini multimodal" for r in rows),
+        "unavailable_documents": sum(r.get("analysis_status") == "unavailable" for r in rows),
         "new_analyses": sum(r["source"] == "new analysis" for r in rows),
         "reused_analyses": sum(r["source"] == "saved analysis" for r in rows),
         "gemini_requested": sum(r["gemini_requested"] for r in rows),

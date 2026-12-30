@@ -22,6 +22,8 @@ from backend.utils.correction_guard import active_correction
 from backend.utils.security_policy import bearer
 from backend.utils.vendor_handoff import package, validate_report,safe_name,MAX_REPORT_BYTES
 from backend.utils.gmail_service import sending_enabled,token_path
+from backend.utils import original_vendor_service as ov, original_vendor_policy as op
+from backend.models.original_vendor import OriginalVendorGrant
 
 router=APIRouter(tags=["Phase 10 fictional vendor closure"])
 
@@ -35,6 +37,7 @@ class Approve(Confirm):
     human_reviewed: bool=False
     fingerprint: str
 class ItemUpdate(Confirm):
+    original_authorized: bool=False
     item_id: str=Field(max_length=200)
     state: str
     comment: str=Field(default="",max_length=500)
@@ -66,6 +69,8 @@ def public_view(db,row):
 def status(cid:str,db:Session=Depends(get_db)):
     case=db.get(VerificationCase,cid)
     if not case:raise HTTPException(404,"Case not found.")
+    original=ov.is_original_case(db,cid)
+    if original:return {"original_vendor_mode":True,"case_id":cid}
     row=db.get(ClosureCase,cid)
     h=db.get(VendorHandoff,cid)
     package_current=False
@@ -96,6 +101,7 @@ def status(cid:str,db:Session=Depends(get_db)):
 def enable(cid:str,req:Enable,db:Session=Depends(get_db)):
     confirm(req.synthetic_only and req.owns_both_inboxes)
     lock_case(db,cid)
+    ov.deny_original(db,cid)
     if db.get(ClosureCase,cid):raise HTTPException(409,"Already configured; no replacement of recipients.")
     h=db.get(VendorHandoff,cid)
     if h and h.stage in ("Handoff recorded","Response received"):
@@ -112,6 +118,7 @@ def enable(cid:str,req:Enable,db:Session=Depends(get_db)):
 def approve(cid:str,req:Approve,db:Session=Depends(get_db)):
     confirm(req.synthetic_only and req.human_reviewed)
     case=lock_case(db,cid)
+    ov.deny_original(db,cid)
     new_grant(db,case,row_for(db,cid),req.fingerprint)
     return {"message":"Sharing approved. Worker will send the test invitation automatically."}
 
@@ -119,6 +126,7 @@ def approve(cid:str,req:Approve,db:Session=Depends(get_db)):
 def revoke(cid:str,req:Confirm,db:Session=Depends(get_db)):
     confirm(req.synthetic_only)
     lock_case(db,cid)
+    ov.deny_original(db,cid)
     row=row_for(db,cid)
     if row.closed_at:raise HTTPException(409,"Closed records are immutable.")
     row.revoked=True;row.updated_at=now()
@@ -128,32 +136,69 @@ def revoke(cid:str,req:Confirm,db:Session=Depends(get_db)):
     return {"message":"Test sharing revoked. Use a new fictional case; existing evidence retained."}
 
 @router.get("/vendor-portal/session")
-def session(authorization:str=Header(default=""),db:Session=Depends(get_db)):
-    _,row,h=access(db,bearer(authorization))
+def session(authorization:str=Header(default=""),db:Session=Depends(get_db),code:str=Header(default="",alias="X-BGV-Vendor-Code")):
+    _,row,h=access(db,bearer(authorization),code)
     result=public_view(db,row)
+    if h.manifest.get("sharing_mode")==op.MODE:
+        result["original_vendor_mode"]=True
+        result["reference_form"]=h.manifest["reference_form"]
     if "fictional_candidate_form" in h.manifest:
         result["fictional_candidate_form"]=h.manifest["fictional_candidate_form"]
     return result
 
 @router.get("/vendor-portal/package")
-def download(authorization:str=Header(default=""),db:Session=Depends(get_db)):
-    case,row,h=access(db,bearer(authorization))
+def download(authorization:str=Header(default=""),db:Session=Depends(get_db),code:str=Header(default="",alias="X-BGV-Vendor-Code")):
+    case,row,h=access(db,bearer(authorization),code)
+    original=h.manifest.get("sharing_mode")==op.MODE
     def read_doc(doc_id):
         data=db.scalar(select(CandidateDocument.content).where(CandidateDocument.case_id==case.case_id,
                    CandidateDocument.document_id==doc_id))
         if data is None:raise ValueError("Document unavailable.")
         return bytes(data)
-    try:content=package(h.manifest,read_doc)
+    try:content=(op.package if original else package)(h.manifest,read_doc)
     except ValueError as exc:raise HTTPException(409,str(exc))
-    vendor.event(db,h,"Phase 10 test package downloaded")
+    vendor.event(db,h,"Authorized original package downloaded" if original else "Phase 10 test package downloaded")
     db.commit()
     return Response(content,media_type="application/zip",headers={"Content-Disposition":
-        "attachment; filename="+safe_name(case.case_id)+"_TEST.zip","Cache-Control":"no-store"})
+        "attachment; filename="+safe_name(case.case_id)+("_BGV.zip" if original else "_TEST.zip"),"Cache-Control":"no-store"})
+
+@router.get("/vendor-portal/generated-report")
+def generated_report(authorization:str=Header(default=""),db:Session=Depends(get_db),
+                     code:str=Header(default="",alias="X-BGV-Vendor-Code")):
+    # Reuse the exact case-scoped vendor access, code, expiry, grant and freshness checks.
+    # Only the current human result snapshot is rendered; no signature is generated.
+    case,row,h=access(db,bearer(authorization),code)
+    if row.signed_report_id:
+        raise HTTPException(409,"A signed report is already stored; no new unsigned draft is needed.")
+    if not all_passed(row.items):
+        raise HTTPException(409,"Complete all vendor items and enter their remarks before generating the report.")
+    from backend.utils.company_policy_service import case_metadata
+    from backend.utils.vendor_report_pdf import report_snapshot,render_pdf
+    original=h.manifest.get("sharing_mode")==op.MODE
+    try:
+        snapshot=report_snapshot(h.manifest,row.items,package_fingerprint=row.fingerprint,
+            company=case_metadata(db,case)["company_name"],candidate_name=case.candidate_name,
+            generated_at=now(),original=original)
+        data=render_pdf(snapshot)
+    except ValueError as exc:
+        raise HTTPException(409,str(exc)) from None
+    if len(data)>MAX_REPORT_BYTES:
+        raise HTTPException(409,"Generated report exceeds the allowed PDF size.")
+    vendor.event(db,h,"Unsigned original vendor report generated" if original else "Unsigned fictional vendor report generated",
+        {"package_fingerprint":snapshot["package_fingerprint"],"result_fingerprint":snapshot["result_fingerprint"]})
+    db.commit()
+    filename=safe_name(case.case_id)+("_UNSIGNED_BGV.pdf" if original else "_UNSIGNED_TEST_BGV.pdf")
+    return Response(data,media_type="application/pdf",headers={
+        "Content-Disposition":'attachment; filename="'+filename+'"',"Cache-Control":"no-store",
+        "Pragma":"no-cache","X-Content-Type-Options":"nosniff"})
 
 @router.post("/vendor-portal/item")
-def item(req:ItemUpdate,authorization:str=Header(default=""),db:Session=Depends(get_db)):
-    confirm(req.synthetic_only)
-    case,row,h=access(db,bearer(authorization))
+def item(req:ItemUpdate,authorization:str=Header(default=""),db:Session=Depends(get_db),code:str=Header(default="",alias="X-BGV-Vendor-Code")):
+    case,row,h=access(db,bearer(authorization),code)
+    original=h.manifest.get("sharing_mode")==op.MODE
+    if original:
+        if not req.original_authorized or req.synthetic_only:raise HTTPException(400,"Confirm authorized vendor review.")
+    else:confirm(req.synthetic_only and not req.original_authorized)
     if row.signed_report_id:raise HTTPException(409,"Results frozen after signed report upload.")
     # Once the signed report has been requested, allow corrections; report upload/closure
     # still require all items passed. No duplicate request is sent after a correction.
@@ -168,19 +213,23 @@ def item(req:ItemUpdate,authorization:str=Header(default=""),db:Session=Depends(
             if c["check_name"]==name else c for c in h.checks]
         case.verification_checklist=[{**c,"vendor_status":req.state,"vendor_comments":req.comment}
             if c.get("check_name")==name else c for c in case.verification_checklist]
-    vendor.event(db,h,"Phase 10 vendor item updated",{"item":req.item_id,"state":req.state})
+    vendor.event(db,h,"Original vendor result recorded" if original else "Phase 10 vendor item updated",{"item":req.item_id,"state":req.state})
     db.commit()
     return {"message":"Vendor result saved."}
 
 @router.post("/vendor-portal/signed-report",status_code=201)
 def upload(synthetic_only:bool=Form(False),signed_attestation:bool=Form(False),file:UploadFile=File(...),
-           authorization:str=Header(default=""),db:Session=Depends(get_db)):
-    confirm(synthetic_only and signed_attestation)
-    case,row,h=access(db,bearer(authorization))
+           authorization:str=Header(default=""),db:Session=Depends(get_db),
+           code:str=Header(default="",alias="X-BGV-Vendor-Code"),original_authorized:bool=Form(False)):
+    case,row,h=access(db,bearer(authorization),code)
+    original=h.manifest.get("sharing_mode")==op.MODE
+    if original:
+        if not original_authorized or synthetic_only or not signed_attestation:raise HTTPException(400,"Confirm authorized signed report submission.")
+    else:confirm(synthetic_only and signed_attestation and not original_authorized)
     if row.signed_report_id or not all_passed(row.items) or not accepted(db,row,SIGNED):
         raise HTTPException(409,"All vendor items must pass and the signed-report request must be accepted first; no replacement.")
     data=file.file.read(MAX_REPORT_BYTES+1)
-    try:sha=validate_report(data)
+    try:sha=ov.validate_original_report(data) if original else validate_report(data)
     except ValueError as exc:raise HTTPException(400,str(exc))
     if db.scalar(select(VendorReport.report_id).where(VendorReport.case_id==case.case_id,VendorReport.sha256==sha)):
         raise HTTPException(409,"Identical vendor PDF is already stored.")
@@ -191,12 +240,13 @@ def upload(synthetic_only:bool=Form(False),signed_attestation:bool=Form(False),f
     row.signed_report_id=rid;row.updated_at=now()
     h.stage="Response received"
     case.signed_report_status="Received"
-    vendor.event(db,h,"Phase 10 signed test PDF received",{"report_id":rid,"sha256":sha})
+    vendor.event(db,h,"Original signed report received" if original else "Phase 10 signed test PDF received",{"report_id":rid,"sha256":sha})
     db.commit()
-    return {"message":"Fictional signed PDF saved. Recruiter signature inspection required."}
+    return {"message":"Signed PDF saved. Recruiter signature inspection required." if original else "Fictional signed PDF saved. Recruiter signature inspection required."}
 
 @router.get("/closure/cases/{cid}/report")
 def signed_report(cid:str,db:Session=Depends(get_db)):
+    ov.deny_original(db,cid)
     row=row_for(db,cid)
     meta=report_meta(db,row)
     if not meta:raise HTTPException(404,"Signed report not found.")
@@ -208,6 +258,7 @@ def signed_report(cid:str,db:Session=Depends(get_db)):
 def close(cid:str,req:Close,request:Request,db:Session=Depends(get_db)):
     confirm(req.synthetic_only and req.inspected_signed_pdf)
     case=lock_case(db,cid)
+    ov.deny_original(db,cid)
     row=row_for(db,cid)
     if not row.grant_id or row.revoked or row.closed_at:
         raise HTTPException(409,"No active unclosed approval.")

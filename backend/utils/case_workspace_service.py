@@ -1,4 +1,4 @@
-"""Explicit metadata selections; no binary content, tokens, form payloads or raw email bodies."""
+"""Explicit metadata selections; no binary content, tokens, exported form payloads or raw email bodies."""
 from collections import defaultdict
 from datetime import datetime,timezone
 from fastapi import HTTPException
@@ -18,6 +18,8 @@ from backend.utils.company_policy import metadata
 from backend.utils.case_workspace_policy import make_progress,document_view,correction_view,overview_summary,safe_text,local_time
 from backend.utils.role_email_service import safe_status
 from backend.utils.ai_review_colours import checklist_rows,colour_counts
+from backend.models.hr_comparison import HRComparisonReview as HR
+from backend.utils.case_journey import journey,hr_evidence_context,hr_annotation_summary
 
 LIMIT=200
 CASE_LIMIT=1000
@@ -81,15 +83,17 @@ def detail(db,cid):
     if not cases:raise HTTPException(404,"Case not found.")
     c=cases[0];d=cohort(db,cases)
     h=one(d["handoffs"][cid]);cl=one(d["closures"][cid]);run=one(d["runs"][cid]);sub=one(d["subs"][cid])
+    from backend.utils import original_vendor_service as ov
+    original_mode=ov.is_original_case(db,cid)
     exact=False
     if h:
         from backend.routes import vendor
         try:
-            vendor.fresh(db,db.get(Case,cid),db.get(Handoff,cid),h["fingerprint"]);exact=True
+            (ov.fresh if original_mode else vendor.fresh)(db,db.get(Case,cid),db.get(Handoff,cid),h["fingerprint"]);exact=True
         except HTTPException:pass
     p=progress(c,d,exact)
     p["form_saved"]=bool(sub)
-    # Explicit select; never read document binary, access link or entire candidate form.
+    # Explicit selects; no document binary or access link. Form is used below only to bind current HR notes.
     reviews=rows(db,select(Review.document_id,Review.result,Review.reviewed_at).where(Review.case_id==cid))
     review_by={x["document_id"]:x for x in reviews}
     items=(cl or {}).get("items") or []
@@ -104,11 +108,37 @@ def detail(db,cid):
         doc["upload_check"]=check["outcome"] if check else "Not checked at upload"
         doc["upload_detected"]=check["detected"] if check else "—"
         doc["filename_hint"]=check["filename_hint"] if check else "—"
+    # Select private reference/hash metadata only for current-evidence HR note labels.
+    # Do not send form data, evidence digests or comments to the checklist.
+    contexts={}
+    if p["submitted"] and reviews:
+        form=db.scalar(select(Sub.form_data).where(Sub.case_id==cid))
+        hashes=rows(db,select(Doc.document_id,Doc.sha256).where(Doc.case_id==cid))
+        for doc in hashes:
+            ctx=hr_evidence_context(cid,doc,review_by.get(doc["document_id"]),form)
+            if ctx:
+                contexts[doc["document_id"]]=ctx
+    annotations=[]
+    if contexts:
+        keys=[x["evidence_key"] for x in contexts.values()]
+        annotations=rows(db,select(HR.document_id,HR.evidence_key,HR.field,HR.outcome)
+            .where(HR.case_id==cid,HR.evidence_key.in_(keys),HR.field.in_(("full_name","date_of_birth")))
+            .distinct(HR.document_id,HR.evidence_key,HR.field)
+            .order_by(HR.document_id,HR.evidence_key,HR.field,HR.created_at.desc(),HR.event_id.desc()))
+    grouped_annotations=defaultdict(list)
+    for annotation in annotations:
+        grouped_annotations[annotation["document_id"]].append(annotation)
+    for doc in documents:
+        did=doc["document_id"]
+        doc["hr_review"]=hr_annotation_summary(contexts.get(did),grouped_annotations[did])
     documents.sort(key=lambda x:(x["category"],x["filename"]))
     raw_checklist=c["document_checklist"] if isinstance(c["document_checklist"],dict) else {}
     checklist={k:[safe_text(label) for label in raw_checklist[k] if isinstance(label,str)]
                if isinstance(raw_checklist.get(k),list) else [] for k in ("mandatory","conditional","optional")}
     ai_rows=checklist_rows(checklist,documents,p["workflow_current"],p["package_current"],upload_checks)
+    hr_by_id={x["document_id"]:x["hr_review"] for x in documents}
+    for row in ai_rows:
+        row["hr_review"]=hr_by_id.get(row["document_id"],{"status":"—","recorded":0,"eligible":0})
     vendor_items=[{"kind":safe_text(i.get("kind")),"label":safe_text(i.get("label")),
                    "status":safe_text(i.get("state")),"comment":safe_text(i.get("comment"))} for i in items]
     # Legacy tracking is not equivalent to human Passed status.
@@ -137,8 +167,11 @@ def detail(db,cid):
     signed_info=({"filename":safe_text(signed["filename"]),"sha256":safe_text(signed["sha256"]),
                   "stored_at":local_time(signed["created_at"])} if signed else None)
     events=[]
-    def add(t,module,event,status="Recorded"):
-        if t:events.append({"time":local_time(t),"module":module,"event":safe_text(event),"status":safe_text(status)})
+    def add(t,module,event,status="Recorded",actor=None):
+        if t:
+            item={"time":local_time(t),"module":module,"event":safe_text(event),"status":safe_text(status)}
+            if actor:item["actor"]=safe_text(actor)
+            events.append(item)
     add(c["created_at"],"Recruiter","Case registered")
     if sub:
         add(sub.get("submitted_at"),"Candidate","Final submission","Submitted")
@@ -164,18 +197,23 @@ def detail(db,cid):
     for x in rows(db,select(VendorEvent.created_at,VendorEvent.event).where(VendorEvent.case_id==cid).order_by(VendorEvent.created_at.desc()).limit(LIMIT)):
         add(x["created_at"],"Vendor",x["event"])
     for x in reports[:LIMIT]:add(x["created_at"],"Vendor","Report stored")
+    for event in rows(db,select(HR.created_at,HR.field,HR.outcome,HR.reviewer_name)
+        .where(HR.case_id==cid).order_by(HR.created_at.desc(),HR.event_id.desc()).limit(LIMIT)):
+        # No original values, free-text comments, IDs, or evidence digests in the timeline.
+        add(event["created_at"],"HR comparison",event["field"].replace("_"," ").title()+" interpretation saved",event["outcome"],actor=event["reviewer_name"])
     if cl:add(cl.get("closed_at"),"Recruiter","Final closure recorded")
     events.sort(key=lambda x:x["time"],reverse=True)
     e=db.get(AgentEnrollment,cid)
     if e:add(e.created_at,"Agent","Case enrolled","Enabled" if e.enabled else "Paused")
     events.sort(key=lambda x:x["time"],reverse=True)
     return {"generated_at":local_time(datetime.now(timezone.utc)),"case":p,
+            "journey":journey(p,signed_info,bool(cl and cl.get("signed_report_id") and not signed)),
             "workflow":{"run_id":run["run_id"] if run else None,"saved_at":local_time(run["created_at"]) if run else None},
             "documents":documents,"ai_checklist":ai_rows,"ai_review_counts":colour_counts(ai_rows),"agent_jobs":[{**x,"updated_at":local_time(x["updated_at"])} for x in jobs],
             "upload_checks":[{**x,"created_at":local_time(x["created_at"])} for x in upload_checks],"vendor_items":vendor_items,"corrections":revisions,"messages":messages,
             "signed_report":signed_info,"signed_report_record_missing":bool(cl and cl.get("signed_report_id") and not signed),
             "vendor_stage":h["stage"] if h else "Not prepared","closed_at":local_time((cl or {}).get("closed_at")),
             "closed_by":safe_text((cl or {}).get("closed_by")),"timeline":events[:LIMIT],
-            "routing_mode":safe_status(db,cid)["mode"],"agent_enrolled":bool(e),"agent_enabled":bool(e and e.enabled),
+            "original_vendor_mode":original_mode,"routing_mode":safe_status(db,cid)["mode"],"agent_enrolled":bool(e),"agent_enabled":bool(e and e.enabled),
             "limits":{"recent_records_per_section":LIMIT,"corrections_truncated":corrections_truncated,"messages_truncated":email_truncated,
                       "reports_truncated":report_truncated,"timeline_is_partial":True}}

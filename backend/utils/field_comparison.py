@@ -237,7 +237,27 @@ def compare_review(result,extracted,form):
         if not actual.get(field):
             actual[field]=values
             tentative[field]="Local document layout suggestion"
+    visual=result.pop("_visual_suggestions",{})
+    for field,values in visual.items():
+        if not values:
+            continue
+        local_values=actual.get(field,[])
+        if not local_values:
+            actual[field]=list(dict.fromkeys(values))
+            tentative[field]="Gemini visual suggestion (unverified)"
+        elif any(normalized(field,v) is None or normalized(field,v) not in
+                 {normalized(field,x) for x in local_values} for v in values):
+            actual[field]=list(dict.fromkeys([*local_values,*values]))
+            tentative[field]="Local and Gemini visual values differ; inspect original"
     profile,scope,expected=catalog_scope(result["declared_type"],form,actual)
+    cloud=result.pop("_original_gemini_evidence",{})
+    if isinstance(cloud,dict):
+        for f,vals in cloud.items():
+            if f in scope and not actual.get(f) and isinstance(vals,list):
+                verified=[v for v in vals if isinstance(v,str) and v in extracted.text and "omitted" not in v.casefold()]
+                if verified:
+                    actual[f]=verified
+                    tentative[f]="Gemini cited text suggestion"
     missing=[f for f in scope if not actual.get(f)]
     if missing and extracted.text and local_document_ai.enabled():
         try:
@@ -261,6 +281,14 @@ def compare_review(result,extracted,form):
     quality=extracted.quality
     quality_bad=not extracted.text or quality.get("partial",True) or quality.get("observation","").startswith(("OCR caution","No readable"))
     category_bad=result.get("type_observation")!="Same label"
+    visual_details=result.get("multimodal_analysis") or {}
+    if visual_details:
+        # Keep model-only classifications tentative; disputed or incomplete visual evidence
+        # must not accidentally lead to a green first-look status.
+        category_bad=category_bad or visual_details.get("uploaded_category_mismatch") is not False
+        quality_bad=quality_bad or visual_details.get("readability")!="good" or bool(
+            visual_details.get("missing_fields") or visual_details.get("risk_indicators") or
+            visual_details.get("observations") or visual_details.get("page_note"))
     rows=[assess_field(f,actual.get(f,[]),expected.get(f,[]),quality_bad,category_bad,model.get(f,[])) for f in scope]
     for row in rows:
         field=row["field"]
@@ -269,7 +297,22 @@ def compare_review(result,extracted,form):
             if not category_bad:
                 row["status"]="Extraction needs review"
                 row["reason"]="Contextual text suggestion; confirm the field belongs to the document holder."
+                # Keep tentative suggestions orange, but make disagreement visible.
+                doc_vals=actual.get(field,[])
+                ref_vals=expected.get(field,[])
+                if len(doc_vals)==1 and len(ref_vals)==1:
+                    a,b=normalized(field,doc_vals[0]),normalized(field,ref_vals[0])
+                    if a is not None and b is not None:
+                        row["reason"]+= " Suggested text agrees with the saved form." if a==b else " Suggested text differs from the saved form."
                 row["observation"]="Not comparable"
+        if field=="full_name" and len(actual.get(field,[]))==1 and len(expected.get(field,[]))==1:
+            from backend.utils.name_variation import name_variation
+            hint=name_variation(actual[field][0],expected[field][0])
+            if hint:
+                row["reason"]+=" "+hint+"; inspect original."
+                if row["status"]=="Text differs":
+                    row["status"]="Extraction needs review"
+                    row["observation"]="Not comparable"
     result["comparisons"]=rows
     if "field_observations" in result:
         # Keep the OCR details panel in sync with the current document parser.

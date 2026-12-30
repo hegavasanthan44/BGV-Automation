@@ -1,5 +1,5 @@
 from datetime import date
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 
 class CandidateForm(BaseModel):
@@ -15,6 +15,8 @@ class CandidateForm(BaseModel):
     uan: str = Field(default="", max_length=40)
     reference_details: str = Field(default="", max_length=2000)
     consent: bool
+    gemini_original_consent: bool = False
+    gemini_visual_consent: StrictBool = False
     company_data: dict | None = None
 
     @field_validator("date_of_birth")

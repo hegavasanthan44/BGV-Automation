@@ -2,6 +2,7 @@
 from collections import Counter
 
 CURRENT_FIELD_VERSION = "15.0"
+VISUAL_FIELD_VERSION = "15.1-gemini"
 PALETTE = ("GREEN", "ORANGE", "RED", "—")
 
 
@@ -17,7 +18,7 @@ def document_first_look(doc, workflow_current):
         return "ORANGE", "Review not current", "A fresh workflow is required; earlier observations remain available below."
     if doc.get("quality") != "Text available / inspect":
         return "ORANGE", "Needs attention", "Extraction is uncertain, incomplete, unreadable or historical."
-    if doc.get("review_version") != CURRENT_FIELD_VERSION:
+    if doc.get("review_version") not in (CURRENT_FIELD_VERSION, VISUAL_FIELD_VERSION):
         return "ORANGE", "Needs attention", "Historical comparison rules; current field coverage is not established."
     category = doc.get("category_observation")
     if category == "Mismatch":
@@ -28,7 +29,13 @@ def document_first_look(doc, workflow_current):
         return "RED", "Text difference", "One or more comparable fields differ from the saved form. Inspect both sources."
     if doc.get("not_comparable", 0) > 0:
         return "ORANGE", "Needs attention", "One or more fields are missing, unclear, conflicting or have no reference."
-    if doc.get("upload_check") in ("Filename warning", "Review required", "Mismatch", "Unreadable"):
+    # The Gemini-only upload preflight marks valid files "Review required"
+    # until content is analyzed. A current, readable Gemini review resolves
+    # that generic placeholder, not actual filename or upload exceptions.
+    upload = doc.get("upload_check")
+    visual_ready = (doc.get("provider") == "Gemini multimodal" and
+                    doc.get("review_version") == VISUAL_FIELD_VERSION)
+    if upload in ("Filename warning", "Mismatch", "Unreadable") or (upload == "Review required" and not visual_ready):
         return "ORANGE", "Needs attention", "The upload check flagged an issue that requires inspection."
     fields = doc.get("fields") or []
     matches = doc.get("matches", 0)

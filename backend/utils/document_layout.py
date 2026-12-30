@@ -71,6 +71,22 @@ def layout_candidates(text, category):
                 # No inference next to an explicit parent/guardian label.
                 if i<2 or not re.search(r"(?i)\b(?:father|mother|guardian|husband|wife)\b", lines[i-2]):
                     add("full_name",lines[i-1])
+    if category in {"Aadhaar Card", "PAN Card"}:
+        # OCR often places noise before DOB and after the date.
+        for i,line in enumerate(lines):
+            match=re.search(r"(?i)\b(?:DOB|D\.O\.B\.?|date of birth)\s*[:=-]?\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})\b",line)
+            if not match: continue
+            add("date_of_birth",match[1])
+            if category != "Aadhaar Card": continue
+            # Look only near DOB, without using the saved candidate name.
+            for previous in reversed(lines[max(0,i-3):i]):
+                if re.search(r"(?i)\b(?:father|mother|guardian|address|husband|wife)\b",previous): break
+                # A title-cased Latin name following OCR border noise.
+                candidate=re.match(r"^[^A-Za-z]*([A-Z][a-z]+(?:[ -][A-Z][a-z]+){1,4})\b",previous)
+                if candidate:
+                    value=re.sub(r"\s+(?:We|He|The|In|Of)$", "", candidate[1])
+                    if plausible_name(value):
+                        add("full_name",value); break
     if category in {"Graduation Certificate","Post-Graduation Certificate",
                     "Bachelor's Qualification Certificate","Highest Educational Qualification Certificate"}:
         # Certificate prose, not form-value-guided search.

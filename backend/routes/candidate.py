@@ -15,6 +15,7 @@ from backend.models.candidate_models import (
     CandidateAccess, CandidateSubmission, CandidateDocument
 )
 from backend.models.candidate_form import CandidateForm
+from backend.models.agent import AgentEnrollment
 from backend.models.upload_check import UploadCheck, CandidateActivity
 from backend.utils.upload_check_service import check_upload
 from backend.utils.candidate_security import (
@@ -23,6 +24,7 @@ from backend.utils.candidate_security import (
 )
 
 from backend.utils.bgv_pdf_service import sync_form, downloads, applies, managed, rows, generated_id
+from backend.utils import gemini_original_policy as original_ai
 
 router = APIRouter(prefix="/candidate", tags=["Candidate"])
 bearer = HTTPBearer(auto_error=False)
@@ -125,6 +127,12 @@ def portal(credentials: HTTPAuthorizationCredentials = Depends(bearer),
         "document_checklist": case.document_checklist,
         "form_data": form.form_data if form else None,
         "sample_pdf_downloads": downloads(db,case),
+        "gemini_original_available": original_ai.configured(case.case_id),
+        "gemini_visual_available": original_ai.visual_configured(case.case_id),
+        "gemini_automatic_available": original_ai.automatic_configured(case.case_id),
+        "gemini_processing_notice_version": original_ai.NOTICE_VERSION,
+        "gemini_processing_notice": original_ai.NOTICE_TEXT,
+        "original_document_pilot":original_ai.original_case(case.case_id,form.form_data if form else {}),
         **submission_summary(db, case)
     }
 
@@ -141,7 +149,20 @@ def save_form(form: CandidateForm,
         not form.education_details or not form.employment_details
     ):
         raise HTTPException(400, "For Full BGV, provide education and employment details.")
+    if form.gemini_original_consent and not original_ai.configured(case.case_id):
+        raise HTTPException(409,"Original document Gemini processing is not authorized for this case.")
+    try:
+        original_ai.validate_visual_consent(case.case_id, form.gemini_original_consent,
+                                            form.gemini_visual_consent)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
     values = save_company_data(db,case,submission,form,documents_for_case(db,case.case_id))
+    if not form.gemini_visual_consent:
+        values.pop("gemini_visual_consent", None)
+    if not form.gemini_original_consent:
+        values.pop("gemini_original_consent",None)
+    if original_ai.original_case(case.case_id,submission.form_data if submission else {}):
+        values["original_document_pilot"]=True
     if submission is None:
         submission = CandidateSubmission(case_id=case.case_id)
         db.add(submission)
@@ -162,7 +183,9 @@ def upload_document(
 ):
     try:
         case = authenticated_case(db, credentials, lock=True)
-        ensure_editable(db, case.case_id)
+        submission=ensure_editable(db, case.case_id)
+        if original_ai.in_scope(case.case_id) and not (submission and submission.form_data.get("original_document_pilot")):
+            raise HTTPException(409,"Save the pilot form before uploading documents.")
         if document_type not in allowed_documents(case.document_checklist):
             raise HTTPException(400, "Document type is not in this case checklist.")
         if applies(case) and document_type == "BGV Form" and any(managed(d,case) for d in rows(db,case)):
@@ -225,7 +248,8 @@ def remove_document(document_id: str,
 @router.post("/submit")
 def finalize_submission(
     credentials: HTTPAuthorizationCredentials = Depends(bearer),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    processing_notice_version: str | None = None
 ):
     case = authenticated_case(db, credentials, lock=True)
     require_collection_ready(db, case)
@@ -237,12 +261,25 @@ def finalize_submission(
     if summary["missing_mandatory"]:
         raise HTTPException(400, "Missing mandatory documents: " +
                             ", ".join(summary["missing_mandatory"]))
+    # Only the server records the notice version at final submission.
+    # The version identifies the information displayed, not a fabricated consent.
+    auto = original_ai.automatic_configured(case.case_id)
+    if auto:
+        if processing_notice_version != original_ai.NOTICE_VERSION:
+            raise HTTPException(409, "Reload the submission page to view the current AI processing notice.")
+        submission.form_data = {**submission.form_data,
+            original_ai.NOTICE_FIELD: original_ai.NOTICE_VERSION}
+        if db.get(AgentEnrollment, case.case_id) is None:
+            # Enrollment is analysis-only; do not authorize email or vendor sharing.
+            db.add(AgentEnrollment(case_id=case.case_id, enabled=True,
+                                   email_allowed=False, gemini_allowed=True))
     submission.submitted_at = now()
     submission.updated_at = now()
     case.document_status = "Received"
     case.overall_status = "Awaiting AI Review"
     db.commit()
-    return {"message": "Submission received. Awaiting AI and human review."}
+    return {"message": "Submission received. Automatic Gemini review queued for the background worker."
+            if auto else "Submission received. Awaiting AI and human review."}
 # PHASE12_INTEGRATION
 # PHASE13_INTEGRATION
 # PHASE19_2_INTEGRATION

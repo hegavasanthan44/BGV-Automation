@@ -79,7 +79,7 @@ def compare_snapshots(before,after):
     if not after:
         return {"state":"Awaiting replacement review","rows":[],"now_match":None,"new_differences":None}
     comparable=(before.get("available") and after.get("available") and
-                before.get("version")==after.get("version")=="15.0")
+                before.get("version")==after.get("version") and before.get("version") in ("15.0","15.1-gemini"))
     old,new=before.get("fields",{}),after.get("fields",{})
     rows=[{"field":FIELDS[k],"before":old.get(k,"Not evaluated"),"after":new.get(k,"Not evaluated")}
           for k in FIELDS if k in old or k in new]

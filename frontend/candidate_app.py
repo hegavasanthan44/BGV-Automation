@@ -23,7 +23,7 @@ st.markdown("""
 
 st.title("Background Verification")
 st.caption("Candidate Submission Portal · Test environment")
-st.warning("Test environment: use synthetic information and sample documents only.")
+
 
 # The link is exchanged for a Streamlit session value, then removed from the URL.
 # API calls carry the token in an Authorization header, not a URL parameter.
@@ -57,6 +57,20 @@ except requests.RequestException as error:
                 del st.session_state[key]
     st.stop()
 
+original_available=portal.get("gemini_original_available",False)
+visual_available=portal.get("gemini_visual_available",False)
+original_pilot=portal.get("original_document_pilot",False)
+automatic_available=portal.get("gemini_automatic_available",False)
+if automatic_available:
+    st.info(portal["gemini_processing_notice"])
+elif visual_available:
+    st.info("Original PDFs and images may be uploaded for document review. With your optional separate consents, authorized staff can send selected files to the approved paid Google Gemini service. Files may contain names, identity numbers, dates, photographs, signatures and other personal information. Extracted observations are saved in your case for staff review. You may decline and use local analysis instead.")
+elif original_available:
+    st.info("Authorized document-analysis pilot. With separate consent, selected extracted text may be sent to the approved paid Gemini service. Whole-file cloud processing is not enabled. Local review is available if you decline.")
+elif original_pilot:
+    st.info("Original-document pilot. Cloud processing is disabled; document analysis stays local.")
+else:
+    st.warning("Test environment: use synthetic information and sample documents only.")
 checklist = portal["document_checklist"]
 mandatory = checklist.get("mandatory", [])
 optional = checklist.get("optional", [])
@@ -140,13 +154,25 @@ if section == "BGV Form":
                 reference = st.text_area("Reference details (if requested)",
                                          value=existing.get("reference_details", ""), key="candidate_reference")
             consent = st.checkbox(
-                "I confirm I am submitting synthetic test information for background verification.",
+                "I confirm the information in my BGV submission is accurate." if automatic_available else "I authorize my submission for this local document-analysis pilot." if original_pilot else "I confirm I am submitting synthetic test information for background verification.",
                 value=existing.get("consent", False), key="candidate_consent"
             )
+            cloud_consent=False
+            visual_consent=False
+            if original_available and not automatic_available:
+                cloud_consent=st.checkbox("I authorize sending selected extracted document text, which may contain my personal information, to the approved paid Gemini service for field extraction. This is optional and does not authorize vendor sharing.",value=existing.get("gemini_original_consent",False),key="candidate_original_gemini_consent")
+            if visual_available and not automatic_available:
+                visual_consent=st.checkbox(
+                    "I separately authorize the approved paid Google Gemini service to analyze selected original PDF or image files, including all pages and visible personal information, for extraction and comparison. I understand the files themselves (not just extracted text) may be transmitted and that extracted observations are saved for staff review. This is optional and does not authorize vendor sharing.",
+                    value=existing.get("gemini_visual_consent") is True,
+                    key="candidate_visual_gemini_consent")
+                st.caption("Whole-file analysis requires both cloud consent options above. You can leave both unchecked for local review. Contact the recruiter to withdraw after submission.")
             save = st.form_submit_button("Save BGV Form", type="primary")
         if save:
             if not all([name.strip(), phone.strip(), address.strip(), birth, consent]):
-                st.warning("Complete the required fields and agree to the prototype consent.")
+                st.warning("Complete the required fields and the BGV submission confirmation.")
+            elif visual_consent and not cloud_consent:
+                st.warning("Select both optional cloud consent choices for whole-file analysis, or leave whole-file consent unchecked.")
             elif full and not (education.strip() and employment.strip()):
                 st.warning("Full BGV requires education and employment details; enter Not applicable where appropriate.")
             else:
@@ -156,7 +182,7 @@ if section == "BGV Form":
                         "phone": phone.strip(), "current_address": address.strip(),
                         "previous_addresses": previous.strip(), "education_details": education.strip(),
                         "employment_details": employment.strip(), "uan": uan.strip(),
-                        "reference_details": reference.strip(), "consent": consent, **({"company_data":company_data} if schema else {})
+                        "reference_details": reference.strip(), "consent": consent, "gemini_original_consent": cloud_consent, "gemini_visual_consent": visual_consent, **({"company_data":company_data} if schema else {})
                     })
                     st.session_state.candidate_notice = "BGV form saved."
                     st.rerun()
@@ -237,16 +263,16 @@ elif section == "Review & Submit":
             st.write("• " + item)
     if not submitted:
         st.info("Final submission locks the form and uploaded files. Conditional document requirements remain subject to human review.")
-        confirmed = st.checkbox("I have reviewed my submission and confirm it contains only test data.", key="candidate_confirm")
+        confirmed = st.checkbox("I have reviewed my submission for this authorized document-analysis pilot." if original_pilot else "I have reviewed my submission and confirm it contains only test data.", key="candidate_confirm")
         if st.button("Submit BGV Application", type="primary", disabled=not (saved and not missing and confirmed and portal.get("collection_ready", True))):
             try:
-                submit_candidate(token)
-                st.session_state.candidate_notice = "Submission successfully received."
+                response = submit_candidate(token, portal.get("gemini_processing_notice_version") if automatic_available else None)
+                st.session_state.candidate_notice = response["message"]
                 st.rerun()
             except requests.RequestException as error:
                 st.error(error_message(error))
     else:
-        st.success("Submitted. Awaiting AI review.")
+        st.success("Submitted. Awaiting automatic Gemini review." if automatic_available else "Submitted. Awaiting AI review.")
         st.write("Submitted (UTC):", portal["submitted_at"])
 
 st.divider()

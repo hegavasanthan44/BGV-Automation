@@ -15,10 +15,10 @@ def action(path,payload):
     api(path,payload)
     st.rerun()
 
-def render_closure_panel(case_id=None):
-    st.header("Vendor Closure")
-    st.caption("Vendor verification, report collection and recruiter closure · Test environment")
-    st.warning("Only synthetic cases and owned test inboxes. Never enter actual employee/vendor information or use a real Matrix address.")
+def render_closure_panel(case_id=None,section="all"):
+    if section not in ("all","vendor","reports"):
+        raise ValueError("Unknown closure section")
+    st.header({"all":"Vendor Closure","vendor":"Vendor handoff and results","reports":"Signed report and closure"}[section])
     try:
         cases=get_all_cases()["cases"]
         if not cases:
@@ -32,12 +32,21 @@ def render_closure_panel(case_id=None):
         path="/closure/cases/"+cid
         st.button("Refresh latest state",key="p10_refresh")
         p=api(path)
+        if p.get("original_vendor_mode"):
+            from original_vendor_panel import render
+            render(cid,section)
+            return
+        st.caption("Vendor verification, report collection and recruiter closure · Test environment")
+        st.warning("Only synthetic cases and owned test inboxes. Never enter actual employee/vendor information or use a real Matrix address.")
         conf=p["config"]
         if p.get("routing",{}).get("mode")=="role_test":
             st.caption("Role-based test routing: vendor To, recruiter CC. Candidate messages go separately to the candidate test inbox.")
         elif p.get("routing",{}).get("mode")=="role_test_blocked":
             st.error("Role routing blocked. Check the owned test allowlist; no fallback recipient.")
         if not p["enabled"]:
+            if section=="reports":
+                st.info("Vendor handoff has not been enabled. Use the Vendor tab to prepare the case.")
+                return
             st.write("Case handoff:",p["handoff_stage"] or "Not prepared")
             st.write("Test To:",conf["test_to"] or "Not configured")
             st.write("Test CC:",conf["test_cc"] or "Not configured")
@@ -70,7 +79,7 @@ def render_closure_panel(case_id=None):
             st.warning("Private vendor link expired. No new send or vendor access. Revoke and use a new fictional case if work remains.")
         if not p["automation_ready"] and not p["closed_at"] and not p["revoked"]:
             st.warning("Automatic sending unavailable. Enable the enrolled case, global automation, Gmail and matching inboxes.")
-        if not p["grant"] and not p["revoked"]:
+        if section!="reports" and not p["grant"] and not p["revoked"]:
             manifest=p["manifest"]
             if manifest and p["handoff_stage"] in ("Prepared","Approved") and p.get("package_current"):
                 st.subheader("Approve the current document package")
@@ -96,7 +105,7 @@ def render_closure_panel(case_id=None):
                 if st.button("Approve vendor sharing",type="primary",disabled=not ok,key="p10_approve"):
                     action(path+"/approve",{"synthetic_only":True,"human_reviewed":True,"fingerprint":p["fingerprint"]})
             else:st.info("Submit documents and let the existing worker prepare the handoff.")
-        if p["items"]:
+        if section!="reports" and p["items"]:
             st.subheader("AI observations and human vendor checklist")
             for i in p["items"]:
                 with st.expander(f"{i['label']} — {i['state']}"):
@@ -106,7 +115,7 @@ def render_closure_panel(case_id=None):
                         display_observation(st,i["ai_observation"])
                     st.write("Vendor result:",i["state"])
                     st.write("Vendor comment:",i["comment"] or "Not entered")
-        if p["report"]:
+        if section!="vendor" and p["report"]:
             st.subheader("Signed BGV Report (test record)")
             r=p["report"]
             st.write(r["filename"]);st.caption("SHA-256: "+r["sha256"])
@@ -121,14 +130,17 @@ def render_closure_panel(case_id=None):
                     key="p10_close_"+r["sha256"])
                 if st.button("Complete Background Verification",type="primary",disabled=not ok or cache_key not in st.session_state,key="p10_close"):
                     action(path+"/close",{"synthetic_only":True,"inspected_signed_pdf":True,"report_id":r["id"],"sha256":r["sha256"]})
-        if not p["closed_at"] and not p["revoked"]:
+        if section=="reports" and not p["report"]:
+            st.info("The signed report has not been received. Vendor checks and reporting remain separate.")
+        if section!="reports" and not p["closed_at"] and not p["revoked"]:
             with st.expander("Revoke vendor access"):
                 ok=st.checkbox("Revoke access and stop Phase 10 communication permanently for this fictional case.",key="p10_revok_"+cid)
                 if st.button("Revoke",disabled=not ok,key="p10_revoke"):
                     action(path+"/revoke",{"synthetic_only":True})
-        st.subheader("Email activity")
-        st.dataframe(p["emails"],hide_index=True,use_container_width=True)
-        st.caption("Sent means Gmail accepted the message, not delivery. Reserved or uncertain sends are never automatically retried.")
+        if section=="all":
+            st.subheader("Email activity")
+            st.dataframe(p["emails"],hide_index=True,use_container_width=True)
+            st.caption("Sent means Gmail accepted the message, not delivery. Reserved or uncertain sends are never automatically retried.")
     except requests.RequestException as e:
         st.error(error_message(e))
 # PHASE11_INTEGRATION

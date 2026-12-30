@@ -79,7 +79,7 @@ def options(form,results):
     found={}
     for item in results:
         result=item.get("result") or {}
-        if result.get("field_comparison_version")!="15.0":continue
+        if result.get("field_comparison_version") not in ("15.0","15.1-gemini"):continue
         for row in result.get("comparisons",[]):
             field=row.get("field")
             if row.get("status")!="Text differs" or field not in LABELS:continue
